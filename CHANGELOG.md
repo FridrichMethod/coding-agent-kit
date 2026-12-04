@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.10.0
+
+- New helper `helpers/prune-codex-sessions.cjs`, an async Codex
+  `SessionStart` hook that deletes old Codex sessions, as Claude Code's
+  `cleanupPeriodDays` does for its transcripts. At most once a day it runs
+  `codex delete --force` for each session whose rollout under
+  `<codex_home>/sessions/` or `archived_sessions/` has not changed for the
+  days passed to `main` (90 by default), oldest first and for at most 5
+  minutes a pass, and logs the pass to `last-run.log` in
+  `${XDG_STATE_HOME:-~/.local/state}/coding-agent-kit/prune-codex-sessions/`.
+  `docs/helpers.md` shows the `hooks.json` entry.
+- The managed install also links
+  `~/.claude/coding-agent-kit/prune-codex-sessions.cjs`, and the installer
+  prints the hook command after the Claude Code helpers. A new linked path is
+  a contract change, hence the new minor line; nothing else changes.
+
 ## 0.9.2
 
 - With a usage reserve, `codex-as` and its guard tell a session's rate limits
