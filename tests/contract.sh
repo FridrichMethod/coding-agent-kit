@@ -37,6 +37,7 @@ LAYOUT='100755 bin/codex-as
 100644 helpers/statusline.cjs
 100644 helpers/notify.cjs
 100644 helpers/check-git-hooks.cjs
+100644 helpers/prune-codex-sessions.cjs
 100755 install.sh
 100644 docs/account-launchers.md
 100644 docs/codex-as.md

@@ -59,7 +59,7 @@ if [[ "$prerequisites_only" == 1 ]]; then
     exit 0
 fi
 
-node --test "$TEST_DIR/claude-customizations.cjs"
+node --test "$TEST_DIR/claude-customizations.cjs" "$TEST_DIR/prune-codex-sessions.cjs"
 
 tests=(
     test-entrypoints.sh

@@ -167,6 +167,7 @@ Choose `codex_home` and `secrets_dir` before the first enrolment
 | Status line | model, effort, project and Git branch, context usage, session tokens, estimated cost, and the 5-hour and weekly limits left |
 | Notifications | `permission_prompt` and `idle_prompt` events as terminal notifications, with only the project name and a fixed status |
 | Git hook checks | a `PreToolUse` check that blocks the usual `--no-verify`, commit `-n` and `-c core.hooksPath=...` forms |
+| Codex session cleanup | a Codex `SessionStart` hook that deletes, once a day through `codex delete`, the sessions unchanged for 90 days or the number you choose |
 
 ```text
 Opus | xhigh | coding-agent-kit (main) | ctx 38% | 13.7M used | ~$1.23 | 5h 88% left | weekly 58% left
@@ -183,7 +184,7 @@ wiring and the colour of the launchers and the status line.
 | [Account launchers](docs/account-launchers.md) | Adding accounts, own options, usage reserves, account layout, safety boundaries, metadata, completion and manual repair |
 | [codex-as](docs/codex-as.md) | Codex argument rules, daemon takeover, version compatibility, the Codex details of usage reserves and the differences from native Codex |
 | [Configuration](docs/configuration.md) | The configuration file: location, keys, `[usage_reserve]`, permissions, messages and moving `codex_home` |
-| [Claude Code helpers](docs/helpers.md) | Status line, session tokens, notifications, Git hook checks, `settings.json` wiring, and the colour of the launchers and the status line |
+| [Claude Code helpers](docs/helpers.md) | Status line, session tokens, notifications, Git hook checks, `settings.json` wiring, Codex session cleanup, and the colour of the launchers and the status line |
 | [Development](docs/development.md) | Tests, CI and versioning |
 
 The [documentation index](docs/README.md) lists every guide, [CHANGELOG.md](CHANGELOG.md) every release.

@@ -76,7 +76,7 @@ and the install links these paths to `current/`, with `DIR` as for a
 | `DIR/bin/codex-as`, `DIR/bin/claude-as` | `current/bin/` |
 | `${BASH_COMPLETION_USER_DIR:-${XDG_DATA_HOME:-~/.local/share}/bash-completion}/completions/{codex-as,claude-as}` | `current/completions/bash/` |
 | `DIR/share/zsh/site-functions/{_codex-as,_claude-as}` | `current/completions/zsh/` |
-| `~/.claude/coding-agent-kit/{statusline,notify,check-git-hooks}.cjs` | `current/helpers/` |
+| `~/.claude/coding-agent-kit/{statusline,notify,check-git-hooks,prune-codex-sessions}.cjs` | `current/helpers/` |
 
 - `--channel MAJOR.MINOR` selects the channel; the managed root remembers it.
   Without it, a first install takes the channel of the newest release. A
@@ -208,6 +208,8 @@ Claude Code helpers, as commands in settings.json:
   statusLine:             node "/home/u/src/coding-agent-kit/helpers/statusline.cjs"
   Notification hook:      node "/home/u/src/coding-agent-kit/helpers/notify.cjs"
   PreToolUse hook (Bash): node "/home/u/src/coding-agent-kit/helpers/check-git-hooks.cjs"
+Codex helper, as an async SessionStart hook in ~/.codex/hooks.json:
+  node "/home/u/src/coding-agent-kit/helpers/prune-codex-sessions.cjs"
 PATH: add /home/u/.local/bin
 ```
 

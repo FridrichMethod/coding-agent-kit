@@ -44,9 +44,10 @@ usage() {
         'zsh completions into DIR/share/zsh/site-functions. Refuses any other existing path there.' \
         'Managed (piped to sh, or --managed): installs the newest release of the channel (default: that of the' \
         'newest release) in ${XDG_DATA_HOME:-~/.local/share}/coding-agent-kit and links the same paths and' \
-        'the helpers ~/.claude/coding-agent-kit/{statusline,notify,check-git-hooks}.cjs to it; --update takes only' \
-        'a newer patch of the remembered channel; --reinstall exports it again instead of running the installed' \
-        'release'"'"'s install.sh; --purge also removes the managed root. Exit 75: another run holds the lock.' >&"$1"
+        'the helpers ~/.claude/coding-agent-kit/{statusline,notify,check-git-hooks,prune-codex-sessions}.cjs to it;' \
+        '--update takes only a newer patch of the remembered channel; --reinstall exports it again instead of' \
+        'running the installed release'"'"'s install.sh; --purge also removes the managed root. Exit 75: another' \
+        'run holds the lock.' >&"$1"
     exit "$2"
 }
 # number TEXT: a decimal number of at most nine digits, without a leading zero.
@@ -177,7 +178,9 @@ checkout_main() {
         "  fpath=(\"$zsh_dir\" \$fpath)" 'Claude Code helpers, as commands in settings.json:' \
         "  statusLine:             node \"$root/helpers/statusline.cjs\"" \
         "  Notification hook:      node \"$root/helpers/notify.cjs\"" \
-        "  PreToolUse hook (Bash): node \"$root/helpers/check-git-hooks.cjs\""
+        "  PreToolUse hook (Bash): node \"$root/helpers/check-git-hooks.cjs\"" \
+        'Codex helper, as an async SessionStart hook in ~/.codex/hooks.json:' \
+        "  node \"$root/helpers/prune-codex-sessions.cjs\""
     case :${PATH-}: in *":$prefix/bin:"*) ;; *) printf 'PATH: add %s\n' "$prefix/bin" ;; esac
 }
 
@@ -185,7 +188,7 @@ checkout_main() {
 # is the shell's stdin, and only this shell and its children hold fd 9, the
 # lock: git, which can start a detached gc, gets it closed.
 helpers() {
-    for helper in statusline notify check-git-hooks; do
+    for helper in statusline notify check-git-hooks prune-codex-sessions; do
         "$1" "$claude_dir/$helper.cjs" "helpers/$helper.cjs"
     done
 }
@@ -416,6 +419,9 @@ activate() {
         printf '  %s node -e "require(require('\''os'\'').homedir() + '\''/.claude/coding-agent-kit/%s.cjs'\'').main()"\n' \
             "${entry% *}" "${entry##* }"
     done
+    printf '%s\n' 'Codex helper, as an async SessionStart hook in ~/.codex/hooks.json:'
+    printf '  node -e "require(require('\''os'\'').homedir() + '\''/.claude/coding-agent-kit/%s.cjs'\'').main()"\n' \
+        prune-codex-sessions
     case :${PATH-}: in *":$prefix/bin:"*) ;; *) printf 'PATH: add %s\n' "$prefix/bin" ;; esac
 }
 managed_uninstall() {

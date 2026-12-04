@@ -3,12 +3,13 @@
 This repository is coding-agent-kit, a standalone Codex and Claude Code
 multi-account wrapper: the `codex-as` and `claude-as` launchers, with optional
 usage reserves that a reserve guard enforces through the natives' own hooks,
-and three Claude Code helpers (status line, notifications, Git hook guard). It
-installs on top of an existing `codex` or `claude` and never installs either.
-Users install it as a managed install that follows the newest patch release of
-a channel (`install.sh` piped to `sh`), with `install.sh` from a checkout of
-their own, or by linking or copying its files. It runs on Linux and macOS (WSL
-counts as Linux); native Windows is not supported.
+three Claude Code helpers (status line, notifications, Git hook guard) and a
+Codex session cleanup hook. It installs on top of an existing `codex` or
+`claude` and never installs either. Users install it as a managed install that
+follows the newest patch release of a channel (`install.sh` piped to `sh`),
+with `install.sh` from a checkout of their own, or by linking or copying its
+files. It runs on Linux and macOS (WSL counts as Linux); native Windows is not
+supported.
 
 ## Scope and layout
 
@@ -22,7 +23,7 @@ lib/coding-agent-kit/reserve.py  reserve flags, per-window policy, the guard's d
 lib/coding-agent-kit/guard.py    the reserve guard: hook and status line command of a guarded launch
 lib/coding-agent-kit/guard_launch.py what both launchers need to start a guarded launch
 completions/{bash,zsh}/          account-name and own-option completion for both launchers
-helpers/*.cjs                    Claude Code helpers (Node)
+helpers/*.cjs                    Claude Code helpers and the Codex session cleanup hook (Node)
 install.sh                       links a checkout's bin/ and completions/ into a prefix; the managed install
 docs/                            account-launchers.md, codex-as.md, configuration.md (public);
                                  README.md (index), install.md, helpers.md, development.md, assets/
@@ -111,7 +112,7 @@ bootstrap command (`install.sh` from `main` piped to
 (`${XDG_DATA_HOME:-~/.local/share}/coding-agent-kit/current/install.sh --update`,
 `--uninstall [--purge]`), the repair `--reinstall`, the managed root's layout (`repo.git`, `releases/`,
 `current`, `channel`, `prefix`, `.lock`, and `.lock.d` where there is no `flock`), the linked paths,
-including `~/.claude/coding-agent-kit/{statusline,notify,check-git-hooks}.cjs`,
+including `~/.claude/coding-agent-kit/{statusline,notify,check-git-hooks,prune-codex-sessions}.cjs`,
 the channel and update rules, the exit codes 0, 1, 2 and 75, and
 `CODING_AGENT_KIT_REPO_URL`. The hand-over is a contract between releases:
 a release's installer runs `install.sh --activate --channel MAJOR.MINOR

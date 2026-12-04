@@ -164,7 +164,9 @@ installed() {
         "  fpath=(\"$zsh_dir\" \$fpath)" 'Claude Code helpers, as commands in settings.json:' \
         "  statusLine:             node \"$KIT/helpers/statusline.cjs\"" \
         "  Notification hook:      node \"$KIT/helpers/notify.cjs\"" \
-        "  PreToolUse hook (Bash): node \"$KIT/helpers/check-git-hooks.cjs\""
+        "  PreToolUse hook (Bash): node \"$KIT/helpers/check-git-hooks.cjs\"" \
+        'Codex helper, as an async SessionStart hook in ~/.codex/hooks.json:' \
+        "  node \"$KIT/helpers/prune-codex-sessions.cjs\""
     if [[ -n "${3-}" ]]; then
         printf 'PATH: add %s\n' "$1/bin"
     fi

@@ -224,7 +224,7 @@ installed() {
             "$H/.local/share/bash-completion/completions/$tool" "$MP/current/completions/bash/$tool" \
             "$prefix/share/zsh/site-functions/_$tool" "$MP/current/completions/zsh/_$tool"
     done
-    for helper in statusline notify check-git-hooks; do
+    for helper in statusline notify check-git-hooks prune-codex-sessions; do
         printf '%s -> %s\n' "$H/.claude/coding-agent-kit/$helper.cjs" "$MP/current/helpers/$helper.cjs"
     done
     printf '%s\n' 'zsh: unless fpath has it, add this before compinit (with oh-my-zsh, before sourcing it):' \
@@ -232,6 +232,10 @@ installed() {
     # shellcheck disable=SC2016 # literal JavaScript
     printf '  %s node -e "require(require('\''os'\'').homedir() + '\''/.claude/coding-agent-kit/%s.cjs'\'').main()"\n' \
         'statusLine:            ' statusline 'Notification hook:     ' notify 'PreToolUse hook (Bash):' check-git-hooks
+    printf '%s\n' 'Codex helper, as an async SessionStart hook in ~/.codex/hooks.json:'
+    # shellcheck disable=SC2016 # literal JavaScript
+    printf '  node -e "require(require('\''os'\'').homedir() + '\''/.claude/coding-agent-kit/%s.cjs'\'').main()"\n' \
+        prune-codex-sessions
     [[ -z "${2-}" ]] || printf 'PATH: add %s\n' "$prefix/bin"
 }
 
@@ -256,7 +260,7 @@ already() {
 # helpers_work: the helpers answer through the home-relative command form.
 helpers_work() {
     local helper
-    for helper in statusline notify check-git-hooks; do
+    for helper in statusline notify check-git-hooks prune-codex-sessions; do
         run "$1-$helper" node -e "console.log(typeof require(require('os').homedir() + '/.claude/coding-agent-kit/$helper.cjs').main)"
         expect "$1-$helper" 0 function
     done
@@ -442,6 +446,7 @@ removed $H/.local/share/zsh/site-functions/_claude-as
 removed $H/.claude/coding-agent-kit/statusline.cjs
 removed $H/.claude/coding-agent-kit/notify.cjs
 removed $H/.claude/coding-agent-kit/check-git-hooks.cjs
+removed $H/.claude/coding-agent-kit/prune-codex-sessions.cjs
 removed $H/.claude/coding-agent-kit"
 logged 'v0.6.5 --uninstall'
 [[ -L "$M/current" && -d "$M/repo.git" ]] || die '--uninstall without --purge removed the managed root'

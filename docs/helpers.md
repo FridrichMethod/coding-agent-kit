@@ -5,7 +5,8 @@ Three Node helpers in `helpers/` extend Claude Code: a status line
 guard (`check-git-hooks.cjs`). They need Node.js 22 or newer and nothing from
 npm; Git is optional for the status line.
 [Wiring the helpers](#wiring-the-helpers) shows how they go into Claude
-Code's `settings.json`.
+Code's `settings.json`. A fourth, `prune-codex-sessions.cjs`, is a Codex hook
+that deletes old Codex sessions ([Codex session cleanup](#codex-session-cleanup)).
 
 ## Status line
 
@@ -114,14 +115,71 @@ the helpers relative to the home directory instead: a
 [managed install](install.md#managed-install) puts them in
 `~/.claude/coding-agent-kit/` (or copy or link `helpers/*.cjs` there
 yourself), and each command takes this form, with `notify.cjs` and
-`check-git-hooks.cjs` for the two hooks; a managed install prints all three
-when it places a link:
+`check-git-hooks.cjs` for the two hooks; a managed install prints these
+commands when it places a link:
 
 ```
 node -e "require(require('os').homedir() + '/.claude/coding-agent-kit/statusline.cjs').main()"
 ```
 
 Each helper exports `main`, which does what running the file does.
+
+## Codex session cleanup
+
+Codex keeps every session until someone deletes it, while Claude Code
+deletes the transcripts that have been inactive for `cleanupPeriodDays`.
+`prune-codex-sessions.cjs` applies the same rule to Codex: it deletes each
+session whose rollout under `<codex_home>/sessions/` or
+`<codex_home>/archived_sessions/` has not changed for a number of days (90
+by default), oldest first, by running `codex delete --force ID`, so Codex
+removes its own records of the session (the thread list and the paginated
+history in its SQLite home) together with the file. A deleted session can
+no longer be resumed.
+
+It runs as an async Codex `SessionStart` hook: Codex starts it in the
+background and does not wait for it. A hook run starts a pass only when no
+pass started in the last 24 hours (the `last-run` file in
+`${XDG_STATE_HOME:-~/.local/state}/coding-agent-kit/prune-codex-sessions/`),
+spends at most 5 minutes on it, leaves the rest for the next pass, and
+writes what it did to `last-run.log` beside `last-run`, never to stdout.
+
+- `<codex_home>` is `CODEX_HOME`, else `~/.codex`. In a codex-as account
+  home, the linked `sessions/` leads to the shared sessions, and
+  `codex delete` runs with the hook's environment, so it reaches the same
+  SQLite home.
+- A pass stops when `codex` is not on the hook's `PATH`; a session that
+  `codex delete` refuses stays, and the log names it.
+- It judges a session by its rollout's modification time alone, so a
+  pinned thread is deleted like any other.
+- Disk space that SQLite frees stays inside its files for reuse; they do
+  not shrink.
+- On Windows it does nothing.
+
+Wire it in `<codex_home>/hooks.json`, with the retention in days passed to
+`main`:
+
+```json
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node -e \"require(require('os').homedir() + '/.claude/coding-agent-kit/prune-codex-sessions.cjs').main({ days: 90 })\"",
+            "async": true,
+            "timeout": 600
+          }
+        ]
+      }
+    ]
+  }
+}
+```
+
+Codex runs a hook only once it is trusted: the next session shows "Hooks
+need review", and "Trust all" records the hook's hash under `[hooks.state]`
+in `config.toml`, so a changed command needs another review.
 
 ## Colour: launchers and status line
 
