@@ -143,10 +143,19 @@ pass started in the last 24 hours (the `last-run` file in
 spends at most 5 minutes on it, leaves the rest for the next pass, and
 writes what it did to `last-run.log` beside `last-run`, never to stdout.
 
-- `<codex_home>` is `CODEX_HOME`, else `~/.codex`. In a codex-as account
-  home, the linked `sessions/` leads to the shared sessions, and
-  `codex delete` runs with the hook's environment, so it reaches the same
-  SQLite home.
+- `<codex_home>` is `CODEX_HOME`, else `~/.codex`, and `codex delete` runs
+  with the hook's environment.
+- A pass that starts in a codex-as account home (`accounts/NAME` with its
+  `codex-as.initialized`) works in the shared codex home that the account's
+  `session_index.jsonl`, `sessions` and `archived_sessions` links lead to:
+  it reads the rollouts there and runs `codex delete` with `CODEX_HOME` set
+  to that home and the rest of the hook's environment, `CODEX_SQLITE_HOME`
+  included. Codex rewrites `session_index.jsonl` by renaming a new file over
+  it, which in the account home would replace the link with a file of the
+  account's own. When one of the three is not the link codex-as made, or
+  the home they lead to does not hold this account under `accounts/`, the
+  pass deletes nothing and its log says why; codex-as refuses to launch
+  such an account until its links are restored.
 - A pass stops when `codex` is not on the hook's `PATH`; a session that
   `codex delete` refuses stays, and the log names it.
 - It judges a session by its rollout's modification time alone, so a

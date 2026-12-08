@@ -37,9 +37,53 @@ function codexHome(env = process.env) {
   return env.CODEX_HOME || path.join(os.homedir(), '.codex');
 }
 
+// A codex-as account home (lib/codex-as/layout.py) is <codex_home>/accounts/NAME
+// with this marker, and shares these with <codex_home> through absolute links
+// named after their targets.
+const ACCOUNT_MARKER = 'codex-as.initialized';
+const ACCOUNT_LINKS = ['session_index.jsonl', 'sessions', 'archived_sessions'];
+
+// The home a pass works in. `codex delete` rewrites session_index.jsonl by
+// renaming a new file over it, which in a codex-as account home replaces the
+// link to the shared index with a file of the account's own. So a pass that
+// starts in an account home works in the shared codex home its links lead to
+// ({ account, home }), and in none ({ account, skip }) when they are not the
+// links codex-as made. Any other home is used as it is ({ home }).
+function passHome(home) {
+  let real;
+  try {
+    real = fs.realpathSync(home);
+    if (path.basename(path.dirname(real)) !== 'accounts') return { home };
+    fs.lstatSync(path.join(real, ACCOUNT_MARKER));
+  } catch {
+    return { home };
+  }
+  let shared;
+  for (const name of ACCOUNT_LINKS) {
+    const link = path.join(home, name);
+    let target = null;
+    try {
+      target = fs.readlinkSync(link);
+    } catch {
+      // Missing, or not a link.
+    }
+    if (target === null || !path.isAbsolute(target) || path.basename(target) !== name
+      || (shared !== undefined && path.dirname(target) !== shared)) {
+      return { account: home, skip: `${link} is not the link codex-as made into the shared codex home` };
+    }
+    shared = path.dirname(target);
+  }
+  try {
+    if (fs.realpathSync(path.join(shared, 'accounts', path.basename(real))) === real) return { account: home, home: shared };
+  } catch {
+    // No such account there.
+  }
+  return { account: home, skip: `it is not an account home of ${shared}` };
+}
+
 // Rollouts under sessions/ and archived_sessions/ last changed before the
-// cutoff, oldest first. A linked sessions folder (as in a codex-as account
-// home) is followed; links inside it are not.
+// cutoff, oldest first. A linked sessions folder is followed; links inside it
+// are not.
 function expiredRollouts(home, cutoffMs) {
   const found = [];
   const walk = (dir) => {
@@ -84,12 +128,20 @@ function removeEmptyParents(home, files) {
   }
 }
 
-// One pass: `codex delete --force` for each expired session, oldest first,
-// until none is left or the budget is spent. Stops when `codex` cannot be
-// started. Returns the counts; log gets one line per session.
+// One pass in the home passHome picks: `codex delete --force` for each expired
+// session, oldest first, until none is left or the budget is spent, with ENV
+// (from an account home, with CODEX_HOME set to the shared home). Stops when
+// `codex` cannot be started. Returns the counts; log gets one line per session.
 function prune({ days, env = process.env, nowMs = Date.now(), budgetMs = PASS_BUDGET_MS, codex = 'codex', log = () => {} } = {}) {
   const keep = retentionDays(days);
-  const home = codexHome(env);
+  const target = passHome(codexHome(env));
+  if (target.skip) {
+    log(`codex-as account home ${target.account}: ${target.skip}; no session deleted`);
+    return { deleted: 0, failed: 0, left: 0 };
+  }
+  const { home } = target;
+  if (target.account) log(`${target.account} is a codex-as account home; deleting through its shared codex home ${home}`);
+  const deleteEnv = target.account ? { ...env, CODEX_HOME: home } : env;
   const expired = expiredRollouts(home, nowMs - keep * DAY_MS);
   log(`${expired.length} sessions in ${home} unchanged for more than ${keep} days`);
   const result = { deleted: 0, failed: 0, left: 0 };
@@ -102,7 +154,7 @@ function prune({ days, env = process.env, nowMs = Date.now(), budgetMs = PASS_BU
       break;
     }
     const run = spawnSync(codex, ['delete', '--force', id], {
-      env,
+      env: deleteEnv,
       stdio: ['ignore', 'pipe', 'pipe'],
       encoding: 'utf8',
       timeout: DELETE_TIMEOUT_MS,
@@ -159,5 +211,5 @@ function main(options = {}) {
   }
 }
 
-module.exports = { DEFAULT_DAYS, claimPass, expiredRollouts, main, prune, retentionDays, stateDir };
+module.exports = { DEFAULT_DAYS, claimPass, expiredRollouts, main, passHome, prune, retentionDays, stateDir };
 if (require.main === module) main();
