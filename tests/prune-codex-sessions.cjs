@@ -393,10 +393,12 @@ test('the hook refuses a retention that is not a positive whole number of days',
 
 // The installed Codex, when present, deletes fictitious sessions in a
 // temporary home, offline: every proxy variable names the closed port
-// 127.0.0.1:9. The real home is never used.
+// 127.0.0.1:9. The real home is never used, not even by the version probe,
+// which would otherwise leave Codex's helper folder in it.
 function installedCodex() {
   if (process.platform === 'win32') return 'POSIX only';
-  const run = spawnSync('codex', ['--version'], { encoding: 'utf8', timeout: 20000 });
+  const { root, home } = scratch();
+  const run = spawnSync('codex', ['--version'], { encoding: 'utf8', timeout: 20000, env: offline(root, { CODEX_HOME: home }) });
   return run.status === 0 ? false : 'installed Codex not found';
 }
 const realCodex = installedCodex();

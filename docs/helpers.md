@@ -156,6 +156,15 @@ writes what it did to `last-run.log` beside `last-run`, never to stdout.
   the home they lead to does not hold this account under `accounts/`, the
   pass deletes nothing and its log says why; codex-as refuses to launch
   such an account until its links are restored.
+- Codex serializes its writes to `session_index.jsonl` with
+  `$CODEX_HOME/session_index.jsonl.lock`, and each codex-as account home
+  holds a lock file of its own there, not a link to the shared one. A pass
+  rewrites the shared index under the shared home's lock only, so it does
+  not exclude a codex-as session that writes the index through its
+  account's link: a thread name that such a session sets between one
+  delete's read of the index and its rename (a few milliseconds per
+  delete) loses its line in the index. The thread and the name that the
+  SQLite home holds for it stay.
 - A pass stops when `codex` is not on the hook's `PATH`; a session that
   `codex delete` refuses stays, and the log names it.
 - It judges a session by its rollout's modification time alone, so a

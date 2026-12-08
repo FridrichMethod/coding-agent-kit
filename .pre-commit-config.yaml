@@ -66,11 +66,11 @@ repos:
         types: [file]
         files: '(?i)(\.(md|markdown|mdx|rst|txt)$|(^|/)(README|CHANGELOG|CONTRIBUTING|AUTHORS|LICENSE|NOTICE)(\.[^/]*)?$)'
       - id: claude-customizations
-        name: Claude status line, notifications and Git hook guard (the helper beside the guard's status line)
-        entry: node --test tests/claude-customizations.cjs
+        name: Claude status line, notifications, Git hook guard and Codex session cleanup (the helper beside the guard's status line)
+        entry: node --test tests/claude-customizations.cjs tests/prune-codex-sessions.cjs
         language: system
         pass_filenames: false
-        files: ^(helpers/.*|lib/coding-agent-kit/(guard|accounts|reserve)\.py|tests/(claude-customizations\.cjs|fixtures/claude-settings\.json))$
+        files: ^(helpers/.*|lib/coding-agent-kit/(guard|accounts|reserve)\.py|tests/(claude-customizations\.cjs|prune-codex-sessions\.cjs|fixtures/claude-settings\.json))$
       - id: codex-as
         name: Codex account views and native sharing (isolated Bash/zsh)
         entry: tests/codex-as.sh
