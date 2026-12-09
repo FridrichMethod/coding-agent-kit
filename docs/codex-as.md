@@ -186,6 +186,12 @@ takeover fixture, and 0.155.1 also fails the refresh writeback test and lacks
 - That exit repair still detects an auth link replaced by a regular file and
   imports it only when the identity matches and secrets are unchanged. Either way
   the launcher warns, because the tested releases write through the link.
+- Session deletion does not write through the index link: codex-cli 0.174.0
+  `codex delete`, `/delete` and `thread/delete` rename a filtered copy over
+  `CODEX_HOME/session_index.jsonl` under an flock of
+  `session_index.jsonl.lock` beside it. The exit and startup repair in
+  [account launchers](account-launchers.md) merges that copy back under the
+  same locks (`test_codex_sharing_native.py` pins it with the installed Codex).
 - Takeover accepts any backend version at or above the minimum; a protocol or
   semantic mismatch stops it, and once its journal is written that journal is
   kept until a later run recovers.

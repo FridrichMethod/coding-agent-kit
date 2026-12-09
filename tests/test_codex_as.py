@@ -84,6 +84,21 @@ if mode in ("refresh", "rename", "diverged"):
             canonical.write_text(json.dumps(other))
 if mode == "logout":
     auth.unlink()  # native logout removes the account link after revoking its tokens
+if mode == "delete":
+    # codex delete (codex-cli 0.174.0): the rollout goes, and a filtered copy of the index is renamed over
+    # CODEX_HOME/session_index.jsonl, which replaces the account home's link.
+    index = account_home / "session_index.jsonl"
+    gone = os.environ["FAKE_DELETE"]
+    kept = [line for line in index.read_text().splitlines() if json.loads(line)["id"] != gone]
+    for path in (account_home / "sessions").rglob("*" + gone + "*"):
+        path.unlink()
+    staged = account_home / "session-index-fake"
+    staged.write_text("".join(line + "\n" for line in kept))
+    os.replace(staged, index)
+    with index.open("a") as stream:  # a thread name set afterwards, into the account's own copy
+        stream.write(os.environ.get("FAKE_NAME", ""))
+    with (home / ".codex/session_index.jsonl").open("a") as stream:  # another account's, meanwhile
+        stream.write(os.environ.get("FAKE_SHARED", ""))
 if mode == "hold":
     if os.environ.get("FAKE_SIGINT_COUNT"):
         count = [0]
@@ -1929,6 +1944,100 @@ class CodexAs(unittest.TestCase):
             self.assertTrue(auth.read_bytes() == newest, "newest credentials overwritten (values hidden)")
             backups = list(self.secret.glob(".codex-as-backup-*"))
             self.assertTrue(any(p.read_bytes() == old for p in backups))
+
+    MENDED = ("codex-as: Codex had replaced the account session_index.jsonl link with a copy of its own, as it does "
+              "when it deletes a session; its new thread names joined the shared index, the deleted sessions left it, "
+              "and the link is restored.\n")
+
+    @staticmethod
+    def index_line(thread, name):
+        return json.dumps({"id": thread, "thread_name": name, "updated_at": "2026-11-16T10:00:00Z"}) + "\n"
+
+    def index_fixture(self):
+        """Threads (kept, gone, named, theirs), a rollout of each but named, and a 0664 shared index of kept and gone."""
+        threads = tuple(f"019a0000-0000-7000-8000-{n:012x}" for n in range(1, 5))
+        day = self.codex / "sessions/2026/11/16"
+        day.mkdir(parents=True, exist_ok=True)
+        for thread in (threads[0], threads[1], threads[3]):
+            (day / f"rollout-2026-11-16T10-00-00-{thread}.jsonl").write_text("{}\n")
+        index = self.codex / "session_index.jsonl"
+        index.write_text(self.index_line(threads[0], "kept") + self.index_line(threads[1], "gone")
+                         + self.index_line(threads[1], "gone, renamed"))
+        index.chmod(0o664)
+        return (*threads, index)
+
+    def test_a_session_deleted_in_the_account_home_keeps_the_shared_index_link(self):
+        """Codex deletes a session (codex delete, /delete, thread/delete) by renaming a filtered copy of the index
+        over CODEX_HOME/session_index.jsonl (codex-cli 0.174.0), which in the account home replaces the link to the
+        shared index. The account's last client to exit merges that copy into the shared index: the names set in
+        the copy join it, the deleted session's lines leave it, another account's line written meanwhile stays,
+        its mode stays and the link is restored, with the native exit code."""
+        for shell in SHELLS:
+            with self.subTest(shell=shell):
+                kept, gone, named, theirs, index = self.index_fixture()
+                result = self.run_as(shell, ["A", "delete", gone], {
+                    "FAKE_MODE": "delete", "FAKE_DELETE": gone, "FAKE_EXIT": "3",
+                    "FAKE_NAME": self.index_line(named, "named"), "FAKE_SHARED": self.index_line(theirs, "theirs")})
+                self.assertEqual((result.returncode, result.stderr), (3, "stderr sentinel\n" + self.MENDED))
+                link = self.codex / "accounts/A/session_index.jsonl"
+                self.assertEqual(os.readlink(link), str(index))
+                self.assertEqual(index.read_text(), self.index_line(kept, "kept") + self.index_line(theirs, "theirs")
+                                 + self.index_line(named, "named"))
+                self.assertEqual(stat.S_IMODE(index.stat().st_mode), 0o664)
+                self.assertEqual([p.name for p in self.codex.iterdir() if p.name.startswith(".codex-as-")], [])
+                self.assertEqual([p.name for p in link.parent.iterdir() if p.name.startswith(".codex-as-")], [])
+
+    def test_the_next_launch_restores_an_index_link_that_codex_replaced(self):
+        """A copy that Codex left where the link was (a client killed before its exit, or a pass of the
+        prune-codex-sessions helper of coding-agent-kit 0.10.0) is merged and the link restored by the next launch
+        while no client of the account runs, before Codex starts."""
+        self.assertEqual(self.run_as(SHELLS[0], ["A", "exec", "prompt"]).returncode, 0)
+        kept, gone, named, theirs, index = self.index_fixture()
+        link = self.codex / "accounts/A/session_index.jsonl"
+        next(self.codex.glob(f"sessions/*/*/*/rollout-*-{gone}.jsonl")).unlink()
+        link.unlink()
+        link.write_text(self.index_line(kept, "kept") + self.index_line(named, "named"))
+        with index.open("a") as stream:
+            stream.write(self.index_line(theirs, "theirs"))
+        result = self.run_as(SHELLS[0], ["A", "exec", "prompt"])
+        self.assertEqual((result.returncode, result.stderr), (0, self.MENDED + "stderr sentinel\n"))
+        self.assertEqual(os.readlink(link), str(index))
+        self.assertEqual(index.read_text(), self.index_line(kept, "kept") + self.index_line(theirs, "theirs")
+                         + self.index_line(named, "named"))
+
+    def test_an_index_copy_that_is_no_session_index_is_left_to_its_owner(self):
+        """A file where the index link was that holds anything but index lines refuses the launch, unchanged."""
+        self.assertEqual(self.run_as(SHELLS[0], ["A", "exec", "prompt"]).returncode, 0)
+        link = self.codex / "accounts/A/session_index.jsonl"
+        shared = (self.codex / "session_index.jsonl").read_bytes()
+        for content in ("not an index\n", '{"id": "019a0000-0000-7000-8000-000000000001"}\n', "[]\n"):
+            with self.subTest(content=content):
+                link.unlink(missing_ok=True)
+                link.write_text(content)
+                result = self.rejected(SHELLS[0], ["A", "exec", "prompt"])
+                self.assertIn("was replaced by a file that is not a Codex session index", result.stderr)
+                self.assertEqual(link.read_text(), content)
+                self.assertEqual((self.codex / "session_index.jsonl").read_bytes(), shared)
+
+    def test_an_index_link_replaced_while_another_client_runs_waits_for_the_last_one(self):
+        """While another client of the account runs, the exiting one only says that the last one restores the link,
+        and a launch meanwhile is refused with that; the next launch alone restores it."""
+        self.assertEqual(self.run_as(SHELLS[0], ["A", "exec", "prompt"]).returncode, 0)
+        kept, gone, named, theirs, index = self.index_fixture()
+        link = self.codex / "accounts/A/session_index.jsonl"
+        lease = self.codex / "accounts/.locks/A.lock"
+        with lease.open("rb") as held:
+            fcntl.flock(held, fcntl.LOCK_SH)
+            result = self.run_as(SHELLS[0], ["A", "delete", gone], {"FAKE_MODE": "delete", "FAKE_DELETE": gone})
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("the last client of this account to exit restores it", result.stderr)
+            self.assertFalse(link.is_symlink())
+            result = self.rejected(SHELLS[0], ["A", "exec", "prompt"])
+            self.assertIn("Codex replaced the account session_index.jsonl link with a copy of its own", result.stderr)
+        result = self.run_as(SHELLS[0], ["A", "exec", "prompt"])
+        self.assertEqual((result.returncode, result.stderr), (0, self.MENDED + "stderr sentinel\n"))
+        self.assertEqual(os.readlink(link), str(index))
+        self.assertEqual(index.read_text(), self.index_line(kept, "kept"))
 
     def test_local_policy_and_provider_refusals(self):
         cfg = self.codex / "config.toml"

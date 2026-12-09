@@ -9,8 +9,10 @@ import fcntl
 import json
 import os
 from pathlib import Path
+import re
 import secrets
 import stat
+import time
 
 
 # Share only audited user/state paths. Remote plugin and cloud caches are private.
@@ -32,6 +34,30 @@ SYSTEM_CONFIG = (Path("/etc/codex/config.toml"), Path("/etc/codex/managed_config
 MANAGED_CONFIG = (Path("/etc/codex/managed_config.toml"), Path("/etc/codex/requirements.toml"))
 # The account lease file's size from which a launch that holds the lease alone empties it before it arrives.
 LEASE_LIMIT = 4096
+# The thread names Codex keeps, one JSON line per name ({"id", "thread_name", "updated_at"}), and the
+# largest copy of it that mend_index() reads.
+INDEX = "session_index.jsonl"
+INDEX_LIMIT = 64 << 20
+# How long mend_index() tries Codex's index lock, which Codex itself takes without blocking and retries.
+INDEX_WAIT = 10
+UUID_TEXT = re.compile(rb"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
+
+
+def write_all(fd, data):
+    view = memoryview(data)
+    while view:
+        view = view[os.write(fd, view):]
+
+
+def index_thread(line):
+    """The thread id of a session_index.jsonl line (bytes), or None when it is no index entry."""
+    try:
+        entry = json.loads(line)
+    except (ValueError, RecursionError):
+        return None
+    if isinstance(entry, dict) and isinstance(entry.get("id"), str) and isinstance(entry.get("thread_name"), str):
+        return entry["id"]
+    return None
 
 
 def validate_paths(guard, value, prefix=()):
@@ -388,6 +414,10 @@ class Layout:
         if self.private_file(self.home / "codex-as.initialized") != b"codex-as v2\n":
             self.g.fail("unrecognized account initialization marker.")
         self.check_link(self.auth, self.target)
+        if not os.path.islink(self.home / INDEX) and os.path.isfile(self.home / INDEX):
+            self.g.fail(f"Codex replaced the account {INDEX} link with a copy of its own, as it does when it deletes a "
+                        f"session; the account's last client to exit restores it, or the next codex-as {self.name} "
+                        f"while no client of the account runs.")
         for name in (*SHARED_DIRS, *SHARED_FILES, *OPTIONAL_FILES):
             self.check_link(self.home / name, self.root / name)
         self.check_link(self.home / ".tmp/rollout-maintenance.lock", self.root / ".tmp/rollout-maintenance.lock")
@@ -417,8 +447,113 @@ class Layout:
             self.g.fail("account authentication changed during repair; preserve it.")
         self.replace_link(self.auth, self.target)
 
+    @contextmanager
+    def index_lock(self, directory):
+        """Codex's own lock of DIRECTORY/session_index.jsonl, an flock of its .lock file, held exclusively."""
+        path = directory / (INDEX + ".lock")
+        fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC, 0o600)
+        try:
+            if not stat.S_ISREG(os.fstat(fd).st_mode):
+                self.g.fail(f"{path} is not a regular file; preserve it.")
+            deadline = time.monotonic() + INDEX_WAIT
+            while True:
+                try:
+                    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    break
+                except BlockingIOError:
+                    if time.monotonic() > deadline:
+                        self.g.fail(f"{path} stayed locked; the session index link is restored by the next launch.")
+                    time.sleep(0.05)
+            yield
+        finally:
+            os.close(fd)
+
+    def index_bytes(self, path):
+        """The bytes of an index copy: a regular file of this user's, at most INDEX_LIMIT bytes."""
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
+        try:
+            info = os.fstat(fd)
+            if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_size > INDEX_LIMIT:
+                self.g.fail(f"{path} is not a session index of yours (a regular file of at most {INDEX_LIMIT} bytes); "
+                            f"preserve it and restore the link before launch.")
+            raw = b""
+            while chunk := os.read(fd, 1 << 20):
+                raw += chunk
+            return raw, stat.S_IMODE(info.st_mode)
+        finally:
+            os.close(fd)
+
+    def rollout_threads(self):
+        """The thread ids that a rollout file name under the shared sessions or archived_sessions holds. A folder
+        it cannot read raises: a rollout missed there would make its session's name look deleted."""
+        def unread(error):
+            raise error
+
+        found = set()
+        for name in ("sessions", "archived_sessions"):
+            for _, _, files in os.walk(self.root / name, onerror=unread):
+                for file in files:
+                    found.update(match.decode() for match in UUID_TEXT.findall(file.encode()))
+        return found
+
+    def mend_index(self):
+        """Restores the account's link to the shared session index after Codex replaced it. Codex rewrites
+        CODEX_HOME/session_index.jsonl by renaming a new file over it when it deletes a session (codex delete,
+        /delete, thread/delete; measured with codex-cli 0.174.0), so in the account home the link becomes a
+        filtered copy of the account's own. Run while no other client of the account runs: under Codex's
+        index locks of both homes, the copy's lines that the shared index lacks join it, the shared index's
+        lines of the threads that the copy lacks and no rollout holds any more (the sessions deleted) leave
+        it, and the link is restored. Returns whether it mended. A copy that is not a Codex session index is
+        left to its owner (validate() refuses the launch)."""
+        path, shared = self.home / INDEX, self.root / INDEX
+        try:
+            if not (os.path.lexists(self.home / "codex-as.initialized") and stat.S_ISREG(path.lstat().st_mode)):
+                return False
+        except FileNotFoundError:
+            return False
+        self.g.directory(self.home, private=True)
+        with self.index_lock(self.home), self.index_lock(self.root):
+            own, _ = self.index_bytes(path)
+            own = [line for line in own.split(b"\n") if line]
+            if any(index_thread(line) is None for line in own):
+                self.g.fail(f"managed link {path} was replaced by a file that is not a Codex session index; "
+                            f"preserve it and restore the link before launch.")
+            raw, mode = self.index_bytes(shared)
+            theirs = [line for line in raw.split(b"\n") if line]
+            present = set(theirs)
+            added = list(dict.fromkeys(line for line in own if line not in present))
+            gone = {index_thread(line) for line in theirs} - {index_thread(line) for line in own} - {None}
+            if gone:
+                gone -= self.rollout_threads()
+            if gone:
+                staged = self.root / (".codex-as-index-" + secrets.token_hex(12))
+                kept = [line for line in theirs if index_thread(line) not in gone]
+                fd = os.open(staged, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+                try:
+                    try:
+                        write_all(fd, b"".join(line + b"\n" for line in kept + added))
+                        os.fchmod(fd, mode)
+                        os.fsync(fd)
+                    finally:
+                        os.close(fd)
+                    os.replace(staged, shared)
+                finally:
+                    staged.unlink(missing_ok=True)
+            elif added:
+                fd = os.open(shared, os.O_WRONLY | os.O_APPEND | os.O_NOFOLLOW | os.O_CLOEXEC)
+                try:
+                    write_all(fd, (b"\n" if raw and not raw.endswith(b"\n") else b"")
+                              + b"".join(line + b"\n" for line in added))
+                finally:
+                    os.close(fd)
+            self.replace_link(path, shared)
+        return True
+
     def prepare(self):
+        """Initializes or checks the account home of a launch that is the account's only client. Returns
+        whether it restored the session index link (mend_index)."""
         with self.setup_lock():
+            mended = self.mend_index()
             self.init_home()
             if not os.path.lexists(self.auth) and self.setup_pending():
                 self.add_link(self.auth, self.target)
@@ -426,3 +561,4 @@ class Layout:
                 self.repair()
             self.validate()
             self.finish_setup()
+        return mended

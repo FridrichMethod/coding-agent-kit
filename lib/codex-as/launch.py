@@ -278,6 +278,11 @@ def remember(config, layout, raw=None, plan=None, begun=None, state=None):
         pass
 
 
+MENDED = ("Codex had replaced the account session_index.jsonl link with a copy of its own, as it does when it deletes "
+          "a session; its new thread names joined the shared index, the deleted sessions left it, and the link is "
+          "restored.")
+
+
 def post_run(layout, baseline):
     """Repair or report the account link after native Codex exits; never changes the exit code.
     Returns whether this launch was the account's last client (False when that was not told)."""
@@ -290,12 +295,20 @@ def post_run(layout, baseline):
                        f"name that does not match codex-NAME.json, then run: codex-as {layout.name}")
             return False
         unlinked = not layout.auth.is_symlink()
+        # A session deleted in the account home (codex delete, /delete, thread/delete) replaces the index link.
+        index = layout.home / storage.INDEX
+        unindexed = not index.is_symlink() and index.is_file()
         last = layout.acquire()
+        if unindexed and not last:
+            guard.warn(f"Codex replaced the account {storage.INDEX} link with a copy of its own, as it does when it "
+                       f"deletes a session; the last client of this account to exit restores it.")
         if last:
             layout.repair(baseline)
-            current = layout.validate()
             if unlinked:
                 guard.warn(replaced + "credentials were imported into secrets and the link restored.")
+            if layout.mend_index():
+                guard.warn(MENDED)
+            current = layout.validate()
         elif unlinked:
             guard.warn(replaced + "the last client of this account to exit repairs it.")
             return False
@@ -811,7 +824,8 @@ def main(args):
             arrived = None  # a launch arriving later cannot be told: this one is never alone
         if alone:
             enroll(layout, codex)
-            layout.prepare()
+            if layout.prepare():
+                guard.warn(MENDED)
             fcntl.flock(layout.fd, fcntl.LOCK_SH)
         elif not layout.auth.is_symlink():
             guard.fail("account has active clients and authentication needs repair; close all account clients first.")

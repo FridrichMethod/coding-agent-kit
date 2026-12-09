@@ -490,6 +490,46 @@ class NativeSharingTests(unittest.TestCase):
             # Recovery then lists no agents of it: native delete takes them along.
             self.assertEqual(handoff.descendants(client, thread, True) | handoff.descendants(client, thread, False), set())
 
+    def test_delete_replaces_the_account_index_link_and_the_launcher_restores_it(self):
+        # Native delete renames a filtered copy of the index over CODEX_HOME/session_index.jsonl, which
+        # in an account home replaces the link to the shared index; Layout.mend_index merges the copy back
+        # and restores the link.
+        layout = load_helper("layout")
+        account = self.root / "accounts" / "c"
+        account.mkdir(parents=True, mode=0o700)
+        (account / "codex-as.initialized").write_bytes(b"codex-as v2\n")
+        (account / "codex-as.initialized").chmod(0o600)
+        for name in ("sessions", "archived_sessions"):
+            (account / name).symlink_to(self.root / name, target_is_directory=True)
+        (account / "config.toml").symlink_to(self.config)  # offline, as the other accounts
+        index = self.root / "session_index.jsonl"
+        (account / "session_index.jsonl").symlink_to(index)
+        gone, kept = str(uuid.uuid4()), str(uuid.uuid4())
+        day = self.root / "sessions/2025/08/01"
+        day.mkdir(parents=True)
+        for thread in (gone, kept):
+            meta = {"id": thread, "timestamp": "2025-08-01T00:00:00.000Z", "cwd": str(self.workspace),
+                    "originator": "codex_cli_rs", "cli_version": "0.174.0", "source": "cli"}
+            (day / f"rollout-2025-08-01T00-00-00-{thread}.jsonl").write_text(json.dumps(
+                {"timestamp": meta["timestamp"], "type": "session_meta", "payload": meta}) + "\n")
+        lines = [json.dumps({"id": thread, "thread_name": name, "updated_at": "2025-08-01T00:00:00Z"}) + "\n"
+                 for thread, name in ((gone, "gone"), (kept, "kept"))]
+        index.write_text("".join(lines))
+        result = subprocess.run([str(self.binary), "delete", "--force", gone], cwd=self.workspace,
+                                env=self.base_env | {"CODEX_HOME": str(account), "CODEX_SQLITE_HOME": str(self.root)},
+                                stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(list(day.glob(f"*{gone}*")), [])
+        copy = account / "session_index.jsonl"
+        self.assertFalse(copy.is_symlink(), "native delete wrote through the link")
+        self.assertEqual(copy.read_text(), lines[1])
+        self.assertEqual(index.read_text(), "".join(lines))
+        guard = load_helper("check")
+        config = SimpleNamespace(codex_home=self.root, secrets_dir=self.home / ".secrets")
+        self.assertTrue(layout.Layout(guard, "c", config).mend_index())
+        self.assertEqual(os.readlink(copy), str(index))
+        self.assertEqual(index.read_text(), lines[1])
+
     def test_takeover_recovery_passes_over_history_removed_by_hand(self):
         # A rollout removed by hand, or by a native delete interrupted after removing it, leaves
         # metadata behind: the subtree listing still names the thread, and archive and unarchive

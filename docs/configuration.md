@@ -413,8 +413,10 @@ Choose both before the first `codex-as NAME`. Each account view under
 `secrets_dir/codex-NAME.json`, and the shared configuration, sessions,
 history and other shared state to `codex_home`. Every launch checks each link's text
 and refuses one that differs (`managed link PATH is missing/replaced; preserve
-it and restore the link before launch.`), and the launchers never rewrite
-them. Changing either value after enrolment therefore stops every existing
+it and restore the link before launch.`). The launchers restore only the
+links that Codex itself replaces, `auth.json` and `session_index.jsonl`
+(see [account launchers](account-launchers.md)), and never point a link
+elsewhere. Changing either value after enrolment therefore stops every existing
 Codex account until its links are recreated by hand. `claude-as` keeps no
 links; its tokens are the plain files `secrets_dir/claude-NAME`.
 

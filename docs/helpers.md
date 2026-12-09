@@ -154,8 +154,10 @@ writes what it did to `last-run.log` beside `last-run`, never to stdout.
   it, which in the account home would replace the link with a file of the
   account's own. When one of the three is not the link codex-as made, or
   the home they lead to does not hold this account under `accounts/`, the
-  pass deletes nothing and its log says why; codex-as refuses to launch
-  such an account until its links are restored.
+  pass deletes nothing and its log says why. codex-as itself restores an
+  index link that Codex replaced with a copy (see
+  [account launchers](account-launchers.md)) and refuses any other link
+  that is not its own.
 - The shared home's `auth.json` is the root login of native Codex and its
   desktop and IDE clients, which codex-as never reads or changes, and
   deleting a session needs no login. So a pass from a codex-as account home
