@@ -156,6 +156,13 @@ writes what it did to `last-run.log` beside `last-run`, never to stdout.
   the home they lead to does not hold this account under `accounts/`, the
   pass deletes nothing and its log says why; codex-as refuses to launch
   such an account until its links are restored.
+- The shared home's `auth.json` is the root login of native Codex and its
+  desktop and IDE clients, which codex-as never reads or changes, and
+  deleting a session needs no login. So a pass from a codex-as account home
+  runs `codex -c 'cli_auth_credentials_store="ephemeral"' delete --force ID`:
+  each delete keeps its credentials in memory only, and loads, refreshes and
+  writes no `auth.json`. A Codex that refuses that setting fails each
+  delete of such a pass, and the log names it.
 - Codex serializes its writes to `session_index.jsonl` with
   `$CODEX_HOME/session_index.jsonl.lock`, and each codex-as account home
   holds a lock file of its own there, not a link to the shared one. A pass

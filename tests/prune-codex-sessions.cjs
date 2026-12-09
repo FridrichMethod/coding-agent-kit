@@ -50,9 +50,9 @@ function rollout(home, { age, folder = 'sessions/2026/01/02', id = uuid(), suffi
 
 // A fake `codex` that logs its arguments, and its CODEX_HOME and
 // CODEX_SQLITE_HOME to LOG.env, fails for FAKE_CODEX_FAIL and otherwise does
-// what `codex delete --force` does: removes the session's rollout and renames
-// a session index without it over $CODEX_HOME/session_index.jsonl, which
-// replaces a link there.
+// what `codex delete --force ID` (ID last) does: removes the session's rollout
+// and renames a session index without it over $CODEX_HOME/session_index.jsonl,
+// which replaces a link there.
 function fakeCodex(root) {
   const bin = path.join(root, 'bin');
   fs.mkdirSync(bin, { recursive: true });
@@ -61,16 +61,21 @@ function fakeCodex(root) {
     '#!/bin/sh',
     'printf \'%s\\n\' "$*" >>"$FAKE_CODEX_LOG"',
     'printf \'%s %s\\n\' "${CODEX_HOME-}" "${CODEX_SQLITE_HOME-}" >>"$FAKE_CODEX_LOG.env"',
-    'if [ "$3" = "${FAKE_CODEX_FAIL-}" ]; then echo \'Error: failed to delete session\' >&2; exit 1; fi',
-    'find "$CODEX_HOME/sessions/" "$CODEX_HOME/archived_sessions/" -name "rollout-*-$3*.jsonl" -exec rm -f {} + 2>/dev/null',
+    'for id in "$@"; do :; done',
+    'if [ "$id" = "${FAKE_CODEX_FAIL-}" ]; then echo \'Error: failed to delete session\' >&2; exit 1; fi',
+    'find "$CODEX_HOME/sessions/" "$CODEX_HOME/archived_sessions/" -name "rollout-*-$id*.jsonl" -exec rm -f {} + 2>/dev/null',
     'index="$CODEX_HOME/session_index.jsonl"',
-    'if [ -f "$index" ]; then grep -v -F "$3" "$index" >"$index.new"; mv -f "$index.new" "$index"; fi',
-    'echo "Deleted session $3."',
+    'if [ -f "$index" ]; then grep -v -F "$id" "$index" >"$index.new"; mv -f "$index.new" "$index"; fi',
+    'echo "Deleted session $id."',
     '',
   ].join('\n'), { mode: 0o755 });
   const log = path.join(root, 'codex.log');
   return { bin, script, log, env: `${log}.env` };
 }
+
+// The arguments of a delete from an account home before the session ID: the
+// shared home's auth.json is the root login, which such a delete must not use.
+const ACCOUNT_DELETE = '-c cli_auth_credentials_store="ephemeral" delete --force';
 
 // A codex-as account home of SHARED, as lib/codex-as/layout.py makes it:
 // SHARED/accounts/NAME with the marker and absolute links into SHARED.
@@ -217,7 +222,7 @@ test('a pass from a codex-as account home deletes through the shared codex home 
     log: (line) => lines.push(line),
   });
   assert.deepEqual(result, { deleted: 2, failed: 0, left: 0 });
-  assert.deepEqual(calls(codex.log), [archived.id, old.id].map((id) => `delete --force ${id}`));
+  assert.deepEqual(calls(codex.log), [archived.id, old.id].map((id) => `${ACCOUNT_DELETE} ${id}`));
   assert.deepEqual(calls(codex.env), [`${home} ${sqlite}`, `${home} ${sqlite}`]);
   assert.ok(!fs.existsSync(old.file) && !fs.existsSync(archived.file) && fs.existsSync(recent.file));
   for (const name of ACCOUNT_LINKS) assert.equal(fs.readlinkSync(path.join(account, name)), path.join(home, name), name);
@@ -304,6 +309,7 @@ test('a pass from a home that is no codex-as account home keeps its CODEX_HOME',
   run(plain);
   run(unmarked);
   assert.deepEqual(calls(codex.env).map((line) => line.split(' ')[0]), [home, plain, unmarked]);
+  assert.deepEqual(calls(codex.log).map((line) => line.split(' ').slice(0, -1).join(' ')), Array(3).fill('delete --force'));
 });
 
 test('a pass is due once a day', () => {
@@ -369,7 +375,7 @@ test('the hook in a codex-as account home deletes through the shared codex home'
   assert.equal(run.status, 0, run.stderr);
   assert.equal(run.stdout, '');
   assert.equal(run.stderr, '');
-  assert.deepEqual(calls(codex.log), [`delete --force ${old.id}`]);
+  assert.deepEqual(calls(codex.log), [`${ACCOUNT_DELETE} ${old.id}`]);
   assert.deepEqual(calls(codex.env), [`${home} ${sqlite}`]);
   assert.equal(fs.readlinkSync(path.join(account, 'session_index.jsonl')), path.join(home, 'session_index.jsonl'));
   assert.equal(fs.readFileSync(path.join(home, 'session_index.jsonl'), 'utf8'), indexOf(kept));
@@ -420,6 +426,8 @@ test('the installed codex deletes an expired session of a temporary home', { ski
   assert.ok(fs.existsSync(kept.file));
 });
 
+// Each delete there asks for the in-memory credential store, which the
+// installed Codex must accept: it fails a delete that names an unknown store.
 test('the installed codex deletes through the shared home of a temporary codex-as account and keeps its links', { skip: realCodex }, () => {
   const { root, home } = scratch();
   const account = accountHome(home);

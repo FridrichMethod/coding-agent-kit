@@ -128,10 +128,17 @@ function removeEmptyParents(home, files) {
   }
 }
 
+// The shared codex home's auth.json is the root login of native Codex and its
+// desktop and IDE clients, which codex-as never reads or changes. A delete
+// needs no login, so one that runs there for an account keeps its credentials
+// in memory only: it loads, refreshes and writes no auth.json.
+const NO_STORED_LOGIN = ['-c', 'cli_auth_credentials_store="ephemeral"'];
+
 // One pass in the home passHome picks: `codex delete --force` for each expired
 // session, oldest first, until none is left or the budget is spent, with ENV
-// (from an account home, with CODEX_HOME set to the shared home). Stops when
-// `codex` cannot be started. Returns the counts; log gets one line per session.
+// (from an account home, with CODEX_HOME set to the shared home and no stored
+// login). Stops when `codex` cannot be started. Returns the counts; log gets
+// one line per session.
 function prune({ days, env = process.env, nowMs = Date.now(), budgetMs = PASS_BUDGET_MS, codex = 'codex', log = () => {} } = {}) {
   const keep = retentionDays(days);
   const target = passHome(codexHome(env));
@@ -142,6 +149,7 @@ function prune({ days, env = process.env, nowMs = Date.now(), budgetMs = PASS_BU
   const { home } = target;
   if (target.account) log(`${target.account} is a codex-as account home; deleting through its shared codex home ${home}`);
   const deleteEnv = target.account ? { ...env, CODEX_HOME: home } : env;
+  const deleteArgs = target.account ? [...NO_STORED_LOGIN, 'delete', '--force'] : ['delete', '--force'];
   const expired = expiredRollouts(home, nowMs - keep * DAY_MS);
   log(`${expired.length} sessions in ${home} unchanged for more than ${keep} days`);
   const result = { deleted: 0, failed: 0, left: 0 };
@@ -153,7 +161,7 @@ function prune({ days, env = process.env, nowMs = Date.now(), budgetMs = PASS_BU
       log(`time budget spent; ${result.left} left for the next pass`);
       break;
     }
-    const run = spawnSync(codex, ['delete', '--force', id], {
+    const run = spawnSync(codex, [...deleteArgs, id], {
       env: deleteEnv,
       stdio: ['ignore', 'pipe', 'pipe'],
       encoding: 'utf8',
