@@ -1,5 +1,55 @@
 # Changelog
 
+## 0.10.1
+
+- `prune-codex-sessions.cjs` keeps the links of the codex-as account it
+  runs in. Codex rewrites `$CODEX_HOME/session_index.jsonl` by renaming a
+  new file over it, and 0.10.0 ran `codex delete` with the hook's
+  `CODEX_HOME`, so a pass that started in a codex-as session replaced the
+  account's link to the shared index with a filtered copy of its own: the
+  shared index kept the deleted sessions, and codex-as then refused the
+  account with `managed link .../session_index.jsonl is missing/replaced`.
+  A pass that starts in a codex-as account home now reads the rollouts of
+  the shared codex home that the account's `session_index.jsonl`,
+  `sessions` and `archived_sessions` links lead to, and runs
+  `codex delete` with `CODEX_HOME` set to that home and the rest of the
+  hook's environment; when one of those is not the link codex-as made, it
+  deletes nothing and logs why. Each such delete also gets
+  `-c 'cli_auth_credentials_store="ephemeral"'`, so it never loads,
+  refreshes or writes the shared home's `auth.json`, the root login that
+  codex-as never touches; a delete needs no login. Any other Codex home
+  is pruned as in 0.10.0, and the hook command is unchanged, so Codex
+  keeps trusting it.
+  Such a pass rewrites the shared index under the shared home's lock,
+  which codex-as sessions do not take, so a thread name that one of them
+  sets during a delete can lose its line in the index (docs/helpers.md).
+- The pre-commit hook `claude-customizations` also runs
+  `tests/prune-codex-sessions.cjs`, whose version probe of the installed
+  Codex runs in a temporary home instead of the real `~/.codex`.
+- codex-as restores the account's `session_index.jsonl` link when Codex
+  replaced it. Codex deletes a session (`codex delete`, `/delete` in the
+  TUI, `thread/delete`) by renaming a filtered copy of the index over
+  `$CODEX_HOME/session_index.jsonl`, so a session deleted in a codex-as
+  account left a copy of the account's own where the link was, and every
+  later launch of the account was refused. The account's last exiting
+  client, or the next launch while no client of it runs, now merges that
+  copy back under Codex's index locks of both homes: the copy's lines that
+  the shared index lacks join it, the lines of the sessions deleted (no
+  longer in the copy, and with no rollout left) leave it, and the link is
+  restored with a warning. This also repairs an account that a 0.10.0
+  prune pass broke, on its next launch. A file there that holds anything
+  but index lines is still refused unchanged, and so is a launch while
+  another client of the account runs. The rewrite holds the shared home's
+  lock, which other accounts' sessions do not take, so a thread name that
+  one of them sets meanwhile can lose its line in the index
+  (docs/account-launchers.md).
+- The usage-reserve guard finds the session of
+  `codex-as NAME exec resume --last --all` again. With `--all` it may
+  continue a session of another directory, and codex-cli 0.173.0 and
+  0.174.0 record that session's directory in the new turn, where 0.169.0
+  recorded the run's, so the check after the run lost the run's own
+  session; a turn begun in any directory now counts with `--all`.
+
 ## 0.10.0
 
 - New helper `helpers/prune-codex-sessions.cjs`, an async Codex
