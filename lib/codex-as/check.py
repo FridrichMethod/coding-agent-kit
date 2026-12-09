@@ -132,6 +132,7 @@ class Plan:
     ephemeral: bool = False  # --ephemeral: no rollout for the guard to read
     ignore_user_config: bool = False  # --ignore-user-config: no hook trust records
     worktree: bool = False  # --worktree: the session runs in a Git worktree Codex manages, not in cwd
+    everywhere: bool = False  # exec resume --all: --last continues a session of any directory
 
     @property
     def continued(self):
@@ -227,7 +228,7 @@ def arguments(args, config):
     # recognition, so words are checked until a subcommand or --. Unknown
     # options are forwarded as switches, so their values are scanned as words.
     mode, root, cwd = "interactive", True, Path.cwd()
-    command, target, last, query, show_all = None, None, False, False, False
+    command, target, last, query, show_all, everywhere = None, None, False, False, False, False
     no_daemon, others, words, unknown, bare, profile, forked = False, False, [], [], False, None, False
     hooks_override = hooks_disabled = goals_on = ephemeral = ignore_user_config = worktree = schema = False
     known = 0  # how many unknown options came before the subcommand
@@ -269,6 +270,7 @@ def arguments(args, config):
         elif flag in SWITCHES:
             last |= flag == "--last"
             show_all |= flag == "--all" and command == "resume"
+            everywhere |= flag == "--all" and command == "exec-resume"
             others |= flag == "--include-non-interactive"
             no_daemon |= flag == "--no-daemon" and root
             ephemeral |= flag == "--ephemeral"
@@ -362,7 +364,7 @@ def arguments(args, config):
                 profile if profile is not None and PROFILE.fullmatch(profile) else None,
                 forked=forked or command == "fork", query=query, form=form, hooks_override=hooks_override,
                 hooks_disabled=hooks_disabled, goals_on=goals_on, ephemeral=ephemeral,
-                ignore_user_config=ignore_user_config, worktree=worktree)
+                ignore_user_config=ignore_user_config, worktree=worktree, everywhere=everywhere)
 
 
 

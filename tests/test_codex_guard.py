@@ -635,6 +635,28 @@ class RunAttribution(Fixture):
         rollout(self.THREAD, [turn(self.base), CALL])
         self.assertEqual(self.threads(resume, self.t0 - 1, self.t0 + 10), ([], [], []))
 
+    def test_exec_resume_all_s_own_session_is_one_in_which_it_began_a_turn_anywhere(self):
+        """exec resume --last --all may continue a session of any directory, and its turn records that session's
+        directory with codex-cli 0.173.0 and 0.174.0 (RealCodex), not its own as with 0.169.0: an older session in
+        which a turn began in any directory during the run is EITHER, where without --all only one whose turn began
+        in its directory is. Only exec resume reads --all so; the TUI's resume --all lists every directory's
+        sessions in its picker."""
+        old = time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(self.t0 - 3600))
+        here = ["exec", "resume", "--last", "go"]
+        for everywhere in (["exec", "resume", "--last", "--all", "go"], ["exec", "resume", "--all", "--last", "go"]):
+            with self.subTest(args=everywhere):
+                self.assertTrue(self.plan(everywhere).everywhere)
+                elsewhere = self.rollout(self.OTHER, [turn(self.base), ANSWER], timestamp=old, cwd=str(self.base))
+                self.assertEqual(self.threads(everywhere, self.t0 - 1, self.t0 + 10), ([], [[elsewhere]], []))
+                self.assertEqual(self.threads(here, self.t0 - 1, self.t0 + 10), ([], [], []))
+                elsewhere.unlink()
+                untold = self.rollout(self.OTHER, [CALL], timestamp=old, cwd=str(self.base))
+                self.assertEqual(self.threads(everywhere, self.t0 - 1, self.t0 + 10), ([], [], [[untold]]))
+                untold.unlink()
+        self.assertFalse(self.plan(here).everywhere)
+        self.assertFalse(self.plan(["resume", "--all"]).everywhere)
+        self.assertEqual(self.plan(["resume", "--all"]).scope, "all")
+
     def test_a_session_meta_line_longer_than_one_read_is_read(self):
         path = self.rollout(self.THREAD, [CALL], base_instructions={"text": "x" * (3 * launch.CHUNK)})
         self.assertEqual(self.threads(["exec", "go"], self.t0 - 1, self.t0 + 10), ([], [[path]], []))
@@ -3655,8 +3677,8 @@ class RealCodex(unittest.TestCase):
 
     def test_exec_resume_begins_its_turn_here_or_starts_a_session_here(self):
         """What the check after a run takes as exec resume's own session: exec resume --last with no session of
-        its directory starts one there, and a session it continues, from whatever directory that session
-        started in (with --all), records this directory in the turn_context of its new turn."""
+        its directory starts one there, and with --all it continues a session of another directory with a new
+        turn_context, which records this directory or that session's, depending on the Codex release."""
         self.serve({"primary": [20.0, 300, 3600]})
         other = self.sandbox.base / "other"
         other.mkdir()
@@ -3678,7 +3700,13 @@ class RealCodex(unittest.TestCase):
             found[lines[0]["payload"]["cwd"]] = (lines[0]["payload"]["source"],
                                                  [line["payload"]["cwd"] for line in lines if line["type"] == "turn_context"])
         work = str(self.sandbox.work)
-        self.assertEqual(found, {work: ("exec", [work]), str(other): ("exec", [str(other), work])})
+        self.assertEqual(set(found), {work, str(other)})
+        self.assertEqual(found[work], ("exec", [work]))
+        # The turn that --all begins in the other directory's session records this directory (codex-cli 0.169.0) or
+        # that session's (0.173.0, 0.174.0), so the check counts a turn in any directory for it (Plan.everywhere).
+        source, turns = found[str(other)]
+        self.assertEqual((source, turns[0], len(turns)), ("exec", str(other), 2))
+        self.assertIn(turns[1], {work, str(other)})
 
     def test_app_server_s_schema_generators_launch_plain_with_a_reserve(self):
         """codex-as with a reserve on launches app-server generate-ts, generate-json-schema and

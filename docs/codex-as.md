@@ -393,7 +393,9 @@ counts as one, although only the calls nested in it reach the hook).
 - The run's own, which give the warning and remove the marker: the sessions
   it resumed by id (a fork's source is not one); for a headless run, the exec sessions started in
   its directory during the run and, for `exec resume` without an id, the
-  older sessions in which it began a turn in its directory, where several
+  older sessions in which it began a turn in its directory (with `--all`, in
+  any directory: the turn it begins in another directory's session records
+  that session's directory with codex-cli 0.173.0 and 0.174.0), where several
   (other headless runs of the account) count only for what all of them show;
   and for an interactive run that is alone, the sessions it started in its
   directory or in a worktree that Codex manages under

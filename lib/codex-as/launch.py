@@ -485,11 +485,14 @@ def span(stream, begun, ended):
 
 
 def turned(path, cwd, begun, ended):
-    """Whether a turn of the session at PATH began in CWD between BEGUN and ENDED: Codex starts each
-    turn with a turn_context line that holds the session's working directory, which exec resume sets
-    to its own, whatever directory the session started in (measured with codex-cli 0.169.0). None when
-    the session has lines in that span but no turn began in it, so where cannot be told; False when
-    it has no line there, or its turns began elsewhere."""
+    """Whether a turn of the session at PATH began in CWD (in any directory when CWD is None) between
+    BEGUN and ENDED: Codex starts each turn with a turn_context line that holds the session's working
+    directory. Without --all, exec resume continues only a session of its own directory, whose turns
+    record it. With --all it may continue a session of any directory, and the directory its turn
+    records is its own with codex-cli 0.169.0 but the session's with 0.173.0 and 0.174.0, so there a
+    turn in any directory counts. None when the session has lines in that span but no turn
+    began in it, so where cannot be told; False when it has no line there, or its turns began
+    elsewhere."""
     written = turns = False
     try:
         with usage.opened(path) as stream:
@@ -497,7 +500,7 @@ def turned(path, cwd, begun, ended):
                 written = True
                 found = usage.parsed(raw) if b"turn_context" in raw else None
                 if found and found[1] == "turn_context":
-                    if same_place(found[2].get("cwd"), cwd):
+                    if cwd is None or same_place(found[2].get("cwd"), cwd):
                         return True
                     turns = True
     except OSError:
@@ -533,11 +536,11 @@ def run_threads(root, plan, owner, begun, ended, alone):
     A form that can switch to an older session it does not name appends to one of this account's older
     sessions, of any day: an interactive form (the TUI, resume and fork) to one of any directory, so
     every such session written during the run is SURE when ALONE and MAYBE otherwise; exec resume
-    without an id to one in which it begins a turn in its directory (turned), whatever directory the
-    session started in, so each such session is EITHER. When it has no such session and started none
-    here, each older session written during the run in which no turn began is MAYBE, since its own may
-    be one of them (a Codex release that stops recording a turn's directory), never one whose turns
-    began elsewhere.
+    without an id to one in which it begins a turn (turned): in its directory, or with --all in any
+    directory, so each such session is EITHER. When it has no such session and started none here, each
+    older session written during the run in which no turn began is MAYBE, since its own may be one of
+    them (a Codex release that stops recording a turn's directory), never one whose turns began
+    elsewhere.
 
     Only rollouts whose file time is at most SKEW before BEGUN are opened, at most HEADS session_meta
     lines, the oldest start first, whatever account wrote them."""
@@ -591,7 +594,7 @@ def run_threads(root, plan, owner, begun, ended, alone):
         elif interactive:
             unnamed.setdefault(thread, []).append(path)
         elif resumes and not named:
-            place = turned(path, plan.cwd, begun, ended)
+            place = turned(path, None if plan.everywhere else plan.cwd, begun, ended)
             (unnamed if place else untold if place is None else {}).setdefault(thread, []).append(path)
     if resumes and not named and not either:
         maybe.update(untold)  # exec resume's own session is not found: one written without a turn may be it
