@@ -1,9 +1,9 @@
 # Installation
 
 coding-agent-kit installs on top of an existing `codex` or `claude` and never
-installs, updates or replaces either. Install it as a managed install that
-follows the newest patch release of a minor line and updates itself, link a
-checkout of your own with `install.sh`, or link or copy its files.
+installs, updates or replaces either. A managed install follows a release
+line or the `main` branch. You can also link a checkout of your own with
+`install.sh`, or link or copy its files.
 
 ## Requirements
 
@@ -33,28 +33,38 @@ checkout of your own with `install.sh`, or link or copy its files.
 
 ## Managed install
 
-A managed install follows one channel, a `MAJOR.MINOR` line such as `0.9`:
-it installs the highest `vMAJOR.MINOR.PATCH` release of it and later moves
-to newer patches only. Install, update and remove it with:
+Choose what each update installs. The managed root remembers the selection.
+
+| Installer option | Selection |
+| --- | --- |
+| `--channel main` | the commit advertised at `refs/heads/main` when the update starts, including untagged changes |
+| `--channel MAJOR.MINOR` | the newest patch tag in that release line, for example `--channel 0.10` |
+| No `--channel` | the remembered channel, or the minor line of the newest release on a first install |
+
+Run this bootstrap to install from `main` or switch an existing managed
+install to that channel. It works even when the installed release accepts
+only numeric channels. Run `--update` whenever you want to refresh it.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/FridrichMethod/coding-agent-kit/main/install.sh | sh -s -- --channel 0.9
+curl -fsSL https://raw.githubusercontent.com/FridrichMethod/coding-agent-kit/main/install.sh | sh -s -- --channel main
+codex-as --version
 "${XDG_DATA_HOME:-$HOME/.local/share}/coding-agent-kit/current/install.sh" --update
-"${XDG_DATA_HOME:-$HOME/.local/share}/coding-agent-kit/current/install.sh" --uninstall   # --purge: also the managed root
 ```
 
-These commands, the paths below and the exit codes are the stable interface
-for scripts and other repositories that install the kit; they change only
-in a minor release. The same bootstrap command installs, re-installs and,
-with another `--channel`, switches the channel.
+The `main` channel can include breaking changes before a release. Both
+launchers show the exact installed commit in [`--version`](account-launchers.md#own-options),
+even if several commits have the same version number. To switch to patch
+releases, run the bootstrap with a numeric channel or run the installed
+`current/install.sh --channel 0.10`. The first managed release line is `0.6`.
+Numeric channels keep the same public interface throughout a minor line.
 
 `install.sh` runs as a managed install when no checkout is next to it (piped
 to `sh`), with `--managed`, `--channel`, `--update` or `--purge`, and always
-in a release of its managed root:
+in an exported tree of its managed root.
 
 ```
-install.sh --managed [--channel MAJOR.MINOR] [--update] [--prefix DIR]
-install.sh --managed --reinstall [--channel MAJOR.MINOR] [--prefix DIR]
+install.sh --managed [--channel MAJOR.MINOR|main] [--update] [--prefix DIR]
+install.sh --managed --reinstall [--channel MAJOR.MINOR|main] [--prefix DIR]
 install.sh --managed --uninstall [--purge] [--prefix DIR]
 ```
 
@@ -63,13 +73,14 @@ The managed root is `${XDG_DATA_HOME:-~/.local/share}/coding-agent-kit/`:
 | Path | Content |
 | --- | --- |
 | `repo.git` | a bare clone of the repository |
-| `releases/vX.Y.Z/` | exported release trees: the current one and the one before it |
-| `current` | a link to `releases/vX.Y.Z`, replaced by a rename |
+| `releases/vX.Y.Z/` | exported tree of a release tag |
+| `releases/main-COMMIT/` | exported tree identified by its full Git commit ID |
+| `current` | a link to the active tree, replaced by a rename |
 | `channel`, `prefix` | the remembered channel and `--prefix` |
 | `.lock` | the lock file |
 
-and the install links these paths to `current/`, with `DIR` as for a
-[checkout](#from-a-checkout) below:
+The installer links these paths to `current/`, with `DIR` as for a
+[checkout](#from-a-checkout).
 
 | Link | Target |
 | --- | --- |
@@ -78,34 +89,28 @@ and the install links these paths to `current/`, with `DIR` as for a
 | `DIR/share/zsh/site-functions/{_codex-as,_claude-as}` | `current/completions/zsh/` |
 | `~/.claude/coding-agent-kit/{statusline,notify,check-git-hooks,prune-codex-sessions}.cjs` | `current/helpers/` |
 
-- `--channel MAJOR.MINOR` selects the channel; the managed root remembers it.
-  Without it, a first install takes the channel of the newest release. A
-  different `--channel` switches to that channel's newest release, also to
-  an older line. `0.6` is the first channel with managed installs.
-- `--update` needs an existing managed install. It lists the repository's
-  tags (`git ls-remote`, which writes nothing) and moves only to a newer
-  patch of the remembered channel, or of the one `--channel` names. With
-  nothing newer it writes nothing and prints one line,
-  `coding-agent-kit: vX.Y.Z is already current (channel X.Y).` It never
-  leaves the channel. A run without `--update` does the same, installs when
-  nothing is installed yet and puts back a missing link.
-- A run exports the release it chose into `releases/` and hands over to that
-  release's own `install.sh --activate`. It checks every destination,
-  renames `current` over to itself, keeps the release before it, removes
-  older ones and places the links that are not yet right; a switch that
-  changes no link prints only
-  `coding-agent-kit: switched from vX.Y.Z to vX.Y.W (channel X.Y).` Once a
-  release is installed, every bootstrap or checkout `install.sh` hands its
-  run to `current/install.sh`, so only released code changes an install.
-- `--reinstall` repairs an install whose release is broken, which every
-  other run would be handed to: the bootstrap (or any `install.sh`) runs on
-  its own, exports the newest patch of the channel again from a fresh clone,
-  replaces the old clone and tree only once that worked, and hands that
-  release's own `install.sh --activate` the switch:
+- `--update` needs an existing managed install. A plain managed run can
+  also install from scratch. Both restore missing links. With the selected
+  tree and links in place, an update prints one `already current` line.
+- On `main` a run queries the branch directly with `git ls-remote`. If
+  the branch is missing or unavailable the run fails and keeps the active
+  install. A tag named `main` cannot substitute for the branch. Numeric
+  channels compare `vMAJOR.MINOR.PATCH` tags and move only to newer patches
+  unless you explicitly select another line.
+- The bootstrap normally hands control to `current/install.sh`. An explicit
+  `--channel main` or a repair runs the bootstrap itself. The installer
+  exports the selected tree into `releases/` and invokes that tree's
+  `install.sh --activate`. It checks the destinations, atomically replaces
+  `current` and keeps the previous tree through the switch. A launcher
+  resolves its links to a physical directory. A running session can keep
+  using that tree while new launches use the updated one.
+- The installer refuses a symlink at `releases` before cleaning up temporary
+  exports. On the `main` channel it also refuses a foreign `current` path
+  and symlinks at the selected export or its `install.sh`.
+- `--reinstall` repairs a broken install by exporting the selected tree
+  again from a fresh clone. The installer replaces the old clone and tree
+  after a successful export. Use
   `curl -fsSL https://raw.githubusercontent.com/FridrichMethod/coding-agent-kit/main/install.sh | sh -s -- --reinstall`.
-- A launcher resolves its links to its physical release directory, so a
-  switch leaves a running session on the release it started with, which
-  stays until the next switch.
 - A destination is the managed install's own only when it is a symlink whose
   text starts with the managed root's physical path and has no `.` or `..`
   components, with the same refusals as a [checkout install](#from-a-checkout)
@@ -137,9 +142,9 @@ and the install links these paths to `current/`, with `DIR` as for a
 - Every child gets `/dev/null` as stdin and all work starts on the last line
   of `install.sh`, so a truncated download runs nothing.
 - Exit 0 on success, `already current` included, 1 on a refusal or error, 2
-  on a usage error, and 75 when another run holds the lock. Nothing is
-  changed by a run that fails; a failed first install may leave the managed
-  root with its clone and exported release, which the next run reuses.
+  on a usage error, and 75 when another run holds the lock. A failed
+  download or a destination conflict leaves `current` pointing at the
+  active tree. A failed install may leave a clone or exported tree for reuse.
 
 When a run places a link, a managed install prints the zsh `fpath` line, the
 helper commands in the home-relative form that

@@ -1365,7 +1365,10 @@ class Launchers(unittest.TestCase):
         old_root = self.base / "old root"
         install(old_root / "releases/v0.6.9")  # no channel file
         odd = self.base / "odd root"
-        for name in ("v0.7", "v0.7.3.1", "0.7.3", "v0.7.x", ".tmp.v0.7.3.12"):
+        commits = ["main-" + "1a" * n for n in (20, 32)]
+        malformed = ("v0.7", "v0.7.3.1", "0.7.3", "v0.7.x", ".tmp.v0.7.3.12",
+                     "main-abc", "main-" + "z" * 40, "main-" + "a" * 41)
+        for name in (*malformed, *commits):
             install(odd / "releases" / name, ("bin",))
         write(odd / "channel", "0.7\n")
         bad_channel = self.base / "bad channel"
@@ -1384,8 +1387,10 @@ class Launchers(unittest.TestCase):
                 ("managed link", linked / tool, "managed v0.7.3, channel 0.7"),
                 ("no channel file", old_root / "releases/v0.6.9/bin" / tool, "managed v0.6.9"),
                 ("malformed channel", bad_channel / "releases/v0.7.3/bin" / tool, "managed v0.7.3"),
+                *((f"managed commit: {name}", odd / "releases" / name / "bin" / tool,
+                   f"managed {name}, channel main") for name in commits),
                 *((f"not a release: {name}", odd / "releases" / name / "bin" / tool, f"files {odd}/releases/{name}")
-                  for name in ("v0.7", "v0.7.3.1", "0.7.3", "v0.7.x", ".tmp.v0.7.3.12")),
+                  for name in malformed),
             ]
             for label, command, form in cases:
                 for flag in VERSION_FLAGS:

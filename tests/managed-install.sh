@@ -1,5 +1,5 @@
 #!/bin/bash
-# Managed installs from a local repository with release tags and no network:
+# Managed installs from local repositories with tagged and untagged commits:
 # install.sh piped to /bin/sh, bash and dash as the bootstrap, channels,
 # --update, the lock, a running launcher across a switch, refusals,
 # --uninstall and --purge, in temporary homes with recording fakes.
@@ -217,8 +217,9 @@ home() {
 
 # installed RELEASE [PREFIX]: what the first activation of RELEASE prints for $H.
 installed() {
-    local prefix=${2:-$H/.local} tool helper
-    printf 'coding-agent-kit: %s (channel %s) in %s\n' "$1" "$(sed 's/^v//; s/\.[0-9]*$//' <<<"$1")" "$MP"
+    local prefix=${2:-$H/.local} tool helper channel=main
+    [[ "$1" == main-* ]] || channel=$(sed 's/^v//; s/\.[0-9]*$//' <<<"$1")
+    printf 'coding-agent-kit: %s (channel %s) in %s\n' "$1" "$channel" "$MP"
     for tool in codex-as claude-as; do
         printf '%s -> %s\n' "$prefix/bin/$tool" "$MP/current/bin/$tool" \
             "$H/.local/share/bash-completion/completions/$tool" "$MP/current/completions/bash/$tool" \
@@ -334,6 +335,8 @@ for args in --update '' --uninstall; do
 done
 boot locked-boot /bin/sh -- --channel 0.7
 expect locked-boot 75 '' "install.sh: another install.sh holds $MP/.lock; nothing changed."
+boot locked-main /bin/sh -- --channel main
+expect locked-main 75 '' "install.sh: another install.sh holds $MP/.lock; nothing changed."
 exec 8<&-
 logged "v0.6.1 --update
 v0.6.1
@@ -502,6 +505,107 @@ run prefix-uninstall XDG_DATA_HOME="$DATA" BASH_COMPLETION_USER_DIR="$H/.local/s
 [[ "$rc" == 0 && ! -e "$M" && -z "$(find "$PREFIX" "$H" -type l)" ]] || die 'prefix-uninstall left a link'
 : >"$LOG"
 
+printf '==> main follows untagged commits, with no tags required and no fallback to a tag named main\n'
+TIP="$TMP/main.git"
+fixture_git init -q --bare "$TIP"
+advance_main() {
+    printf '%s\n' "$1" >"$SOURCE/docs/marker"
+    fixture_git -C "$SOURCE" add docs/marker
+    fixture_git -C "$SOURCE" commit -q -m "$1"
+    fixture_git -C "$SOURCE" push -q "$TIP" HEAD:refs/heads/main
+    tip=main-$(fixture_git -C "$SOURCE" rev-parse HEAD)
+}
+advance_main first
+home main
+boot main /bin/sh CODING_AGENT_KIT_REPO_URL="file://$TIP" -- --managed --channel main
+expect main 0 "$(installed "$tip")"
+[[ "$(cat "$M/channel")" == main && "$(readlink "$M/current")" == "releases/$tip" ]] || die 'main was not remembered'
+same "$M/current/docs/marker" first
+for tool in codex-as claude-as; do
+    run "main-$tool" "$tool" --version
+    expect "main-$tool" 0 "coding-agent-kit 0.6.6 (managed $tip, channel main)"
+done
+helpers_work main-helpers
+BEFORE="$(snapshot "$H")"
+run main-current env -u CODING_AGENT_KIT_REPO_URL "$M/current/install.sh" --update
+expect main-current 0 "$(already "$tip" main)"
+boot main-again bash CODING_AGENT_KIT_REPO_URL="file://$TIP" -- --managed --channel main
+expect main-again 0 "$(already "$tip" main)"
+[[ "$(snapshot "$H")" == "$BEFORE" ]] || die 'unchanged main wrote below HOME'
+fixture_git -C "$SOURCE" push -q "$TIP" refs/tags/v0.6.0:refs/tags/main
+fixture_git -C "$TIP" update-ref -d refs/heads/main
+run main-missing env -u CODING_AGENT_KIT_REPO_URL "$M/current/install.sh" --update
+[[ "$rc" == 1 && "$(snapshot "$H")" == "$BEFORE" ]] || die 'missing main used the tag or changed the install'
+run main-offline CODING_AGENT_KIT_REPO_URL="file://$TMP/offline" "$M/current/install.sh" --update
+[[ "$rc" == 1 && "$(snapshot "$H")" == "$BEFORE" ]] || die 'offline main did not fail closed'
+first=$tip
+advance_main second
+# A path shaped like the next commit is not an installer-owned export
+# when someone linked it to another tree. Never follow that link.
+ln -s "$SOURCE" "$M/releases/$tip"
+: >"$LOG"
+run main-foreign-tree env -u CODING_AGENT_KIT_REPO_URL "$M/current/install.sh" --update
+logged 'v0.6.6 --update'
+expect main-foreign-tree 1 '' "install.sh: refusing a symlink at $M/releases/$tip."
+[[ -L "$M/releases/$tip" && "$(readlink "$M/current")" == "releases/$first" ]] || die 'a linked export changed the install'
+rm "$M/releases/$tip"
+mkdir "$M/releases/$tip"
+ln -s "$SOURCE/install.sh" "$M/releases/$tip/install.sh"
+run main-foreign-script env -u CODING_AGENT_KIT_REPO_URL "$M/current/install.sh" --update
+logged 'v0.6.6 --update'
+expect main-foreign-script 1 '' "install.sh: refusing a symlink at $M/releases/$tip/install.sh."
+rm "$M/releases/$tip/install.sh"
+rmdir "$M/releases/$tip"
+run main-update env -u CODING_AGENT_KIT_REPO_URL "$M/current/install.sh" --update
+expect main-update 0 "coding-agent-kit: switched from $first to $tip (channel main)."
+same "$M/current/docs/marker" second
+same "$M/releases/$first/docs/marker" first
+second=$tip
+advance_main third
+mkdir "$M/releases/main-personal"
+mv "$H/.claude/coding-agent-kit/notify.cjs" "$TMP/old-notify"
+printf 'local\n' >"$H/.claude/coding-agent-kit/notify.cjs"
+boot main-conflict /bin/sh CODING_AGENT_KIT_REPO_URL="file://$TIP" -- --channel main
+[[ "$rc" == 1 && "$(readlink "$M/current")" == "releases/$second" ]] || die 'foreign helper did not block main'
+same "$H/.claude/coding-agent-kit/notify.cjs" local
+mv "$TMP/old-notify" "$H/.claude/coding-agent-kit/notify.cjs"
+boot main-retry /bin/sh CODING_AGENT_KIT_REPO_URL="file://$TIP" -- --channel main
+expect main-retry 0 "coding-agent-kit: switched from $second to $tip (channel main)."
+same "$M/current/docs/marker" third
+[[ ! -e "$M/releases/$first" && -d "$M/releases/$second" && -d "$M/releases/main-personal" ]] || die 'main retention'
+printf '#!/bin/sh\nexit 3\n' >"$M/current/install.sh"
+boot main-repair /bin/sh CODING_AGENT_KIT_REPO_URL="file://$TIP" -- --reinstall
+[[ "$rc" == 0 ]] && cmp -s "$SOURCE/install.sh" "$M/current/install.sh" || die 'main repair failed'
+run main-to-tag "$M/current/install.sh" --channel 0.6
+expect main-to-tag 0 "coding-agent-kit: switched from $tip to v0.6.6 (channel 0.6)."
+[[ "$(cat "$M/channel")" == 0.6 && -d "$M/releases/$tip" && ! -e "$M/releases/$second" ]] || die 'numeric rollback'
+# A release that predates this option would reject --channel main. Trap any
+# hand-over to it. An interrupted switch can also leave channel ahead of current.
+printf '#!/bin/sh\nexit 2\n' >"$M/current/install.sh"
+printf 'main\n' >"$M/channel"
+boot main-migrate /bin/sh CODING_AGENT_KIT_REPO_URL="file://$TIP" -- --managed --channel main
+expect main-migrate 0 "coding-agent-kit: switched from v0.6.6 to $tip (channel main)."
+[[ -d "$M/releases/v0.6.6" && "$(readlink "$M/current")" == "releases/$tip" ]] || die 'main migration'
+run main-uninstall "$M/current/install.sh" --uninstall --purge
+[[ "$rc" == 0 && ! -e "$M" ]] || die 'main uninstall'
+
+home main-foreign-current
+mkdir -p "$M"
+ln -s "$SOURCE" "$M/current"
+BEFORE="$(snapshot "$SOURCE")"
+boot main-foreign /bin/sh -- --managed --channel main
+expect main-foreign 1 '' "install.sh: refusing an unmanaged path at $M/current."
+[[ "$(readlink "$M/current")" == "$SOURCE" && "$(snapshot "$SOURCE")" == "$BEFORE" ]] ||
+    die 'the main bootstrap changed an unmanaged current link'
+
+home main-foreign-releases
+mkdir -p "$M" "$TMP/other exports"
+touch "$TMP/other exports/.tmp.keep"
+ln -s "$TMP/other exports" "$M/releases"
+boot main-foreign-releases /bin/sh -- --managed --channel main
+expect main-foreign-releases 1 '' "install.sh: refusing a symlink at $M/releases."
+[[ -f "$TMP/other exports/.tmp.keep" ]] || die 'the main bootstrap cleaned a linked export directory'
+
 printf '==> refusals: foreign paths before the first install, channels, usage and a missing install\n'
 home refusal
 mkdir -p "$H/.local/bin" "$H/.claude/coding-agent-kit"
@@ -522,6 +626,7 @@ run refusal-update sh "$ROOT/install.sh" --update
 expect refusal-update 1 '' "install.sh: no managed install in $M to update; install one first: install.sh --managed --channel MAJOR.MINOR"
 home channels
 for args in '--channel 0.5' '--channel 1' '--channel 0.6.1' '--channel 0.06' '--channel' '--purge' \
+    '--channel main.1' '--channel MAIN' '--channel main/other' '--channel HEAD' \
     '--update --activate' '--update --reinstall' '--uninstall --channel 0.6' '--uninstall --update' \
     '--uninstall --reinstall' '--bogus'; do
     # shellcheck disable=SC2086 # each case is a word list
@@ -642,6 +747,8 @@ printf 'a file\n' >"$M/.lock.d"
 run nolock-file PATH="$H/.local/bin:$NOLOCK" sh "$M/current/install.sh" --update
 expect nolock-file 1 '' "install.sh: cannot lock $MP/.lock: this file system has no flock, and the lock directory $MP/.lock.d cannot be made (Not a directory); set XDG_DATA_HOME to a local directory."
 rm "$M/.lock.d"
+boot nolock-main /bin/sh PATH="$H/.local/bin:$NOLOCK" -- --managed --channel main
+[[ "$rc" == 0 && ! -e "$M/.lock.d" && "$(cat "$M/channel")" == main ]] || die 'main lock hand-over'
 
 [[ -z "$(ls -A "$WORK")" ]] || die 'a run wrote into its working directory'
 if grep -rl -e fabricated-access "$OUT"; then

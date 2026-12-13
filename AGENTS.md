@@ -6,7 +6,7 @@ usage reserves that a reserve guard enforces through the natives' own hooks,
 three Claude Code helpers (status line, notifications, Git hook guard) and a
 Codex session cleanup hook. It installs on top of an existing `codex` or
 `claude` and never installs either. Users install it as a managed install that
-follows the newest patch release of a channel (`install.sh` piped to `sh`),
+follows a numeric release channel or the latest commit on `main`,
 with `install.sh` from a checkout of their own, or by linking or copying its
 files. It runs on Linux and macOS (WSL counts as Linux); native Windows is not
 supported.
@@ -81,7 +81,8 @@ and by exact match, in every spelling, aliases included, which no release drops:
 `-i`/`--info`/`--account-info NAME`, `claude-as --label`/`--set-label`
 and `--show-config`, with their outputs and exit codes (`--version` prints
 `coding-agent-kit X.Y.Z (FORM)`, FORM being `managed vX.Y.Z, channel X.Y`,
-`checkout ROOT`, `files ROOT` or `unknown`); the hint and exit code for any
+`managed main-COMMIT, channel main` (full Git object ID), `checkout ROOT`,
+`files ROOT` or `unknown`); the hint and exit code for any
 other dash word there; the launch flags `--reserve-5h V` and
 `--reserve-weekly V` before NAME, with their errors and their meaning (the
 reserve guard, and the launch forms it refuses); the `main` each helper exports, the
@@ -108,17 +109,19 @@ earlier releases.
 The managed install is the interface other repositories install the kit
 through, so all of it is public, guarded by `tests/managed-install.sh`: the
 bootstrap command (`install.sh` from `main` piped to
-`sh -s -- --channel MAJOR.MINOR`), the update and removal commands
+`sh -s -- --channel main` or `sh -s -- --channel MAJOR.MINOR`), the update and removal commands
 (`${XDG_DATA_HOME:-~/.local/share}/coding-agent-kit/current/install.sh --update`,
 `--uninstall [--purge]`), the repair `--reinstall`, the managed root's layout (`repo.git`, `releases/`,
 `current`, `channel`, `prefix`, `.lock`, and `.lock.d` where there is no `flock`), the linked paths,
 including `~/.claude/coding-agent-kit/{statusline,notify,check-git-hooks,prune-codex-sessions}.cjs`,
 the channel and update rules, the exit codes 0, 1, 2 and 75, and
-`CODING_AGENT_KIT_REPO_URL`. The hand-over is a contract between releases:
-a release's installer runs `install.sh --activate --channel MAJOR.MINOR
---prefix DIR/` (with the lock on fd 9) in the release it switches to, so
-every later release accepts that call. A channel switch
-runs the old release's installer, so a new minor keeps accepting it too.
+`CODING_AGENT_KIT_REPO_URL`. Each selected tree accepts
+`install.sh --activate --channel CHANNEL --prefix DIR/` with the lock on
+fd 9. Keep the numeric release protocol and the default of the newest
+release's minor line for a fresh install. An explicit `--channel main`
+bootstrap must work with an installed release that predates this option.
+Select the commit advertised at `refs/heads/main`, store it as
+`releases/main-COMMIT` and retain the previous tree through a switch.
 
 ## Required conventions
 
@@ -144,7 +147,7 @@ The kit runs on what a host already has and stays small enough to audit.
 ## Working commands
 
 - Install into a prefix: `./install.sh [--prefix DIR]`; remove: `./install.sh --uninstall`
-- Managed install: `install.sh --managed --channel MAJOR.MINOR` (or piped to `sh -s --`); update: `"${XDG_DATA_HOME:-$HOME/.local/share}/coding-agent-kit/current/install.sh" --update`; remove: `--uninstall [--purge]`
+- Managed install with `install.sh --managed --channel main` or `--channel MAJOR.MINOR`. Update with `"${XDG_DATA_HOME:-$HOME/.local/share}/coding-agent-kit/current/install.sh" --update` and remove with `--uninstall [--purge]`.
 - Run the tests: `./tests/run.sh` (CI: `--ci`)
 - Run one suite: `tests/config.sh`, `tests/codex-as.sh`, `tests/account-enrollment.sh`, `tests/account-info.sh`, `tests/standalone-e2e.sh`, `tests/managed-install.sh`, `tests/contract.sh`; usage reserves: `tests/reserves.sh`, `tests/guard.sh`, `tests/claude-guard.sh`, `tests/codex-guard.sh`, `tests/reserve-completion.sh`
 - Run checks: `pre-commit run --all-files`

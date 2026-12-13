@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.11.0
+
+- Managed installs accept `--channel main` to follow the latest commit on
+  the main branch, including changes without a release tag. Use the
+  bootstrap from main to switch an existing install. Both launchers show
+  the full commit ID and channel in `--version`. Numeric channels and the
+  default for new installs still follow releases.
+
 ## 0.10.1
 
 - `prune-codex-sessions.cjs` keeps the links of the codex-as account it

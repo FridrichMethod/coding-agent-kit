@@ -2532,7 +2532,8 @@ class GuardLaunch(Fixture):
 
     def test_the_script_of_a_managed_install_goes_through_current(self):
         managed = self.root / "share o'clock" / "coding-agent-kit"
-        lib, other = self.release(managed, "v0.9.0"), self.release(managed, "v0.9.1")
+        commit = "main-" + "ab" * 20
+        lib, other = self.release(managed, "v0.9.0"), self.release(managed, commit)
         (managed / "current").symlink_to("releases/v0.9.0")
         through = str(managed / "current/lib/coding-agent-kit/guard.py")
         self.assertEqual(guard_launch.script(lib), through)
@@ -2540,7 +2541,7 @@ class GuardLaunch(Fixture):
         self.assertEqual(guard_launch.script(managed / "current/lib"), through)
         self.assertEqual(guard_launch.script(other), str(other / "coding-agent-kit/guard.py"))
         (managed / "current").unlink()
-        (managed / "current").symlink_to("releases/v0.9.1")
+        (managed / "current").symlink_to(f"releases/{commit}")
         self.assertEqual(guard_launch.script(lib), str(lib / "coding-agent-kit/guard.py"))
         self.assertEqual(guard_launch.script(other), str(managed / "current/lib/coding-agent-kit/guard.py"))
         (managed / "current").unlink()

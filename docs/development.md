@@ -29,10 +29,10 @@ pre-commit run --all-files
 - `tests/standalone-e2e.sh` installs with `install.sh` under `/bin/sh`, bash and
   (when present) dash, checks its refusals and drives both launchers and their
   completions through the links;
-  `tests/managed-install.sh` builds a local repository with release tags,
-  passes it as `CODING_AGENT_KIT_REPO_URL` (`file://`) and drives the
-  managed install through bootstrap, update, channel switch, lock, refusals,
-  uninstall and purge;
+  `tests/managed-install.sh` builds local repositories with release tags
+  and untagged commits. It uses `CODING_AGENT_KIT_REPO_URL` (`file://`) to
+  exercise both managed channels, switching in both directions, lock
+  contention, refusals, repair and removal.
   `tests/contract.sh` checks the public contract (see
   [AGENTS.md](../AGENTS.md#public-contract)).
 - [tests/COVERAGE.md](../tests/COVERAGE.md) maps each source file to its tests.
@@ -57,8 +57,10 @@ Releases follow semantic versioning within 0.x. A minor release (0.2.0 to
 patch release (0.2.0 to 0.2.1) must not. Tags are never moved and `main` is
 never rewritten, so a fix ships as a new patch tag.
 
-Consumers may take patch tags automatically: a managed install moves to the
-newest patch of its channel on `--update`, and a scheduled job may move a
+The managed `main` channel picks up each new commit at the next update.
+Keep these commits usable without a release tag. Consumers may also take
+patch tags automatically. A numeric channel moves to its newest patch on
+`--update`, and a scheduled job may move a
 submodule to the newest tag of a pinned minor line. A patch is therefore
 tagged only from a green `main` and never changes a public interface: the
 linked paths, the help text, the own options and the `--labels` and

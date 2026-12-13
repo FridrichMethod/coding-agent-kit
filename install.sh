@@ -13,20 +13,21 @@
 # it never count. It checks every destination before it changes anything.
 #
 # Managed mode, with --managed, --channel, --update or --purge, without a
-# checkout next to this file (piped to sh), and always for a release of the
+# checkout next to this file (piped to sh), and always for a tree of the
 # managed root ${XDG_DATA_HOME:-~/.local/share}/coding-agent-kit. The root
-# holds a bare clone (repo.git), exported release trees (releases/vX.Y.Z),
-# the link current to one of them, the remembered channel and prefix, and the
-# lock file .lock (exit 75 while another run holds it). A run lists the tags
-# of the repository, exports the highest vMAJOR.MINOR.PATCH of its channel and
-# hands over to that release's own install.sh --activate, which checks every
-# destination, renames current over to itself, keeps the previous release,
+# holds a bare clone (repo.git), exported trees (releases/vX.Y.Z or
+# releases/main-COMMIT), a link named current to one of them, the remembered
+# channel and prefix, and the lock file .lock (exit 75 while another run
+# holds it). A run exports the
+# highest vMAJOR.MINOR.PATCH of its channel or the tip of refs/heads/main and
+# hands over to that tree's own install.sh --activate, which checks every
+# destination, atomically replaces current, keeps the previous tree,
 # prunes older ones and links the launchers, completions and
 # ~/.claude/coding-agent-kit/*.cjs to current/, with the ownership rules above
 # for links into the managed root. A launcher resolves to its physical
-# release, so a switch never moves a running session. Once installed, every
-# run is handed to current/install.sh; --reinstall instead exports the newest
-# patch of the channel again from a fresh clone. Every network call ends when
+# tree, so a switch never moves a running session. The bootstrap hands
+# over to current/install.sh except for an explicit switch to main or
+# --reinstall, which exports a fresh clone. Every network call ends when
 # it stalls, so no run holds the lock for long. All work starts on the last
 # line, so a truncated download runs nothing.
 set -eu
@@ -36,16 +37,17 @@ fail() {
 }
 usage() {
     printf '%s\n' 'Usage: install.sh [--prefix DIR] [--uninstall]' \
-        '       install.sh --managed [--channel MAJOR.MINOR] [--update] [--prefix DIR]' \
-        '       install.sh --managed --reinstall [--channel MAJOR.MINOR] [--prefix DIR]' \
+        '       install.sh --managed [--channel MAJOR.MINOR|main] [--update] [--prefix DIR]' \
+        '       install.sh --managed --reinstall [--channel MAJOR.MINOR|main] [--prefix DIR]' \
         '       install.sh --managed --uninstall [--purge] [--prefix DIR]' \
         'From a checkout: links bin/{codex-as,claude-as} into DIR/bin (default DIR: ~/.local), their bash completions into' \
         '${BASH_COMPLETION_USER_DIR:-${XDG_DATA_HOME:-~/.local/share}/bash-completion}/completions and their' \
         'zsh completions into DIR/share/zsh/site-functions. Refuses any other existing path there.' \
-        'Managed (piped to sh, or --managed): installs the newest release of the channel (default: that of the' \
-        'newest release) in ${XDG_DATA_HOME:-~/.local/share}/coding-agent-kit and links the same paths and' \
+        'Managed (piped to sh, or --managed): follows the selected release channel (default: that of the newest' \
+        'release) or, with --channel main, the latest commit on main, including untagged changes.' \
+        'Installs in ${XDG_DATA_HOME:-~/.local/share}/coding-agent-kit and links the same paths and' \
         'the helpers ~/.claude/coding-agent-kit/{statusline,notify,check-git-hooks,prune-codex-sessions}.cjs to it;' \
-        '--update takes only a newer patch of the remembered channel; --reinstall exports it again instead of' \
+        '--update follows the remembered channel; --reinstall exports it again instead of' \
         'running the installed release'"'"'s install.sh; --purge also removes the managed root. Exit 75: another' \
         'run holds the lock.' >&"$1"
     exit "$2"
@@ -301,6 +303,8 @@ lock() {
         75) fail 75 "another install.sh holds $M/.lock; nothing changed." ;;
         *) exit 1 ;;
     esac
+    # Never clean another directory through a linked export root.
+    [ ! -L "$M/releases" ] || fail 1 "refusing a symlink at $M/releases."
     rm -rf -- "$M"/.tmp.* "$M"/releases/.tmp.*
     rm -f -- "$prefix/bin"/.tmp.coding-agent-kit.* "$bash_dir"/.tmp.coding-agent-kit.* \
         "$zsh_dir"/.tmp.coding-agent-kit.* "$claude_dir"/.tmp.coding-agent-kit.*
@@ -316,13 +320,29 @@ remember() {
     printf '%s\n' "$2" >"$M/.tmp.$1.$$"
     replace "$M/.tmp.$1.$$" "$M/$1"
 }
-# current: the tag that current names, when that release is complete.
+# tree_channel NAME: only a release tag or main- plus a full Git object ID.
+tree_channel() {
+    case $1 in
+        v*)
+            version=${1#v}
+            version_ok "$version" || return 1
+            printf '%s\n' "${version%.*}"
+            ;;
+        main-*)
+            case ${1#main-} in *[!0123456789abcdef]*) return 1 ;; esac
+            case ${#1} in 45 | 69) printf 'main\n' ;; *) return 1 ;; esac
+            ;;
+        *) return 1 ;;
+    esac
+}
+current_tree() {
+    link=$(readlink "$M/current" 2>/dev/null) || return 1
+    case $link in releases/*) ;; *) return 1 ;; esac
+    tree_channel "${link#releases/}" >/dev/null || return 1
+    printf '%s\n' "${link#releases/}"
+}
 current() {
-    link=$(readlink "$M/current" 2>/dev/null) || return 0
-    case $link in releases/v*) ;; *) return 0 ;; esac
-    tag=${link#releases/}
-    case $tag in */*) return 0 ;; esac
-    if version_ok "${tag#v}" && [ -f "$M/$link/install.sh" ]; then printf '%s\n' "$tag"; fi
+    [ -f "$M/current/install.sh" ] && current_tree || :
 }
 # releases_at URL: the X.Y.Z of every vX.Y.Z tag there, ascending.
 releases_at() {
@@ -359,10 +379,10 @@ prefix_state() {
     fi
     bounds
 }
-# delegate: run the current release's install.sh with these options instead,
-# so only released code changes an existing managed install.
+# A numeric release may predate --channel main. The explicit opt-in lets
+# the bootstrap make that switch without asking the installed script.
 delegate() {
-    [ -z "$release" ] && [ "$reinstall" = 0 ] && [ -f "$M/current/install.sh" ] || return 0
+    [ "$channel" != main ] && [ -z "$release" ] && [ "$reinstall" = 0 ] && [ -f "$M/current/install.sh" ] || return 0
     set -- --managed
     [ -z "$prefix_given" ] || set -- "$@" --prefix "$prefix/"
     [ -z "$channel" ] || set -- "$@" --channel "$channel"
@@ -373,12 +393,11 @@ delegate() {
 }
 # activate: this release becomes current; the run that exported it holds the lock.
 activate() {
-    version=${release#v}
-    [ -n "$release" ] && version_ok "$version" && [ "$release" = "v$version" ] ||
+    expected=$(tree_channel "$release") ||
         fail 1 '--activate works only in a release of the managed root.'
     ch=${channel:-$(state channel)}
-    ch=${ch:-${version%.*}}
-    [ "$ch" = "${version%.*}" ] || fail 1 "$release is not a release of channel $ch."
+    ch=${ch:-$expected}
+    [ "$ch" = "$expected" ] || fail 1 "$release is not a release of channel $ch."
     mroot=$(CDPATH='' cd -P -- "$M" && pwd)
     lock
     src=$root root=$mroot refused=0
@@ -400,7 +419,8 @@ activate() {
         rm -f -- "$M/.tmp.current.$$"
         ln -s -- "releases/$release" "$M/.tmp.current.$$"
         replace "$M/.tmp.current.$$" "$M/current"
-        for dir in "$M"/releases/v*; do
+        for dir in "$M"/releases/v* "$M"/releases/main-*; do
+            tree_channel "${dir##*/}" >/dev/null || continue
             case ${dir##*/} in "$release" | "$old") ;; *) [ ! -d "$dir" ] || rm -rf -- "$dir" ;; esac
         done
     fi
@@ -486,9 +506,36 @@ managed_main() {
     if [ -z "$url" ] && [ -d "$M/repo.git" ]; then url=$(kit_git -C "$M/repo.git" config --get remote.origin.url) || url=; fi
     url=${url:-https://github.com/FridrichMethod/coding-agent-kit.git}
     case $url in -*) fail 1 "the repository URL $url starts with -." ;; esac
+    ch=${channel:-$(state channel)}
+    if [ "$ch" = main ]; then
+        if [ -e "$M/current" ] || [ -L "$M/current" ]; then
+            current_tree >/dev/null || fail 1 "refusing an unmanaged path at $M/current."
+        fi
+        # Compare without fetching so an up-to-date install stays read-only.
+        head=$(kit_git ls-remote --exit-code --refs "$url" refs/heads/main 2>/dev/null) ||
+            fail 1 "cannot read refs/heads/main at $url."
+        oid=${head%%[[:space:]]*}
+        target=main-$oid
+        [ "$head" = "$oid$(printf '\t')refs/heads/main" ] && tree_channel "$target" >/dev/null ||
+            fail 1 "invalid refs/heads/main at $url."
+        # A cached export and its installer must belong to this managed root.
+        for entry in "$M/releases/$target" "$M/releases/$target/install.sh"; do
+            [ ! -L "$entry" ] || fail 1 "refusing a symlink at $entry."
+        done
+    else
+        select_tag
+    fi
+    if [ "$target" = "$release" ] && [ "$reinstall" = 0 ]; then
+        channel=$ch
+        activate
+        exit 0
+    fi
+    [ "$reinstall" = 0 ] && [ -f "$M/releases/$target/install.sh" ] || export_release "$target"
+    exec sh "$M/releases/$target/install.sh" --activate --channel "$ch" --prefix "$prefix/"
+}
+select_tag() {
     list=$(releases_at "$url")
     [ -n "$list" ] || fail 1 "$url has no vMAJOR.MINOR.PATCH release."
-    ch=${channel:-$(state channel)}
     last=$(printf '%s\n' "$list" | sed -n '$p')
     ch=${ch:-${last%.*}}
     channel_ok "$ch" || fail 1 "the channel $ch in $M/channel is not MAJOR.MINOR."
@@ -504,15 +551,8 @@ managed_main() {
         [ "$(newest "${cur#v}" "$best")" = "${cur#v}" ]; then
         target=$cur
     fi
-    if [ "$target" = "$release" ] && [ "$reinstall" = 0 ]; then
-        channel=$ch
-        activate
-        exit 0
-    fi
-    [ "$reinstall" = 0 ] && [ -f "$M/releases/$target/install.sh" ] || export_release "$target"
-    exec sh "$M/releases/$target/install.sh" --activate --channel "$ch" --prefix "$prefix/"
 }
-# export_release TAG: export TAG into releases/, from a fresh clone with
+# export_release NAME: export the selected tree, from a fresh clone with
 # --reinstall; the old clone and tree are replaced only once that worked.
 export_release() {
     repo=$M/repo.git
@@ -520,12 +560,22 @@ export_release() {
         repo=$M/.tmp.repo.$$
         kit_git clone --bare --quiet -- "$url" "$repo" || fail 1 "cannot clone $url."
     fi
-    kit_git -C "$repo" rev-parse --quiet --verify "refs/tags/$1^{commit}" >/dev/null ||
-        kit_git -C "$repo" fetch --quiet --no-tags -- "$url" "refs/tags/$1:refs/tags/$1" ||
-        fail 1 "cannot fetch $1 from $url."
+    if [ "$ch" = main ]; then
+        # Archive the advertised commit even if main moves during the run.
+        # A branch or tag cached under the same name may point elsewhere.
+        ref=${1#main-}
+        kit_git -C "$repo" rev-parse --quiet --verify "$ref^{commit}" >/dev/null ||
+            kit_git -C "$repo" fetch --quiet --no-tags -- "$url" refs/heads/main ||
+            fail 1 "cannot fetch main from $url."
+    else
+        ref=refs/tags/$1
+        kit_git -C "$repo" rev-parse --quiet --verify "$ref^{commit}" >/dev/null ||
+            kit_git -C "$repo" fetch --quiet --no-tags -- "$url" "$ref:$ref" ||
+            fail 1 "cannot fetch $1 from $url."
+    fi
     temp=$M/releases/.tmp.$1.$$
     mkdir -p -- "$temp"
-    kit_git -C "$repo" archive --format=tar -o "$temp.tar" "refs/tags/$1" || fail 1 "cannot export $1."
+    kit_git -C "$repo" archive --format=tar -o "$temp.tar" "$ref" || fail 1 "cannot export $1."
     (cd -- "$temp" && tar -xf "$temp.tar" </dev/null 9>&-) || fail 1 "cannot unpack $1."
     rm -f -- "$temp.tar"
     [ -f "$temp/install.sh" ] && [ -f "$temp/bin/codex-as" ] || fail 1 "$1 is not a complete release."
@@ -548,8 +598,10 @@ main() {
             --uninstall) uninstall=1 ;;
             --managed) managed=1 ;;
             --channel)
-                channel_ok "${2-}" || fail 2 '--channel needs MAJOR.MINOR, for example 0.6.'
-                managed_ok "$2" || fail 2 "channel $2 predates managed installs; the first channel with them is 0.6."
+                if [ "${2-}" != main ]; then
+                    channel_ok "${2-}" || fail 2 '--channel needs main or MAJOR.MINOR, for example 0.6.'
+                    managed_ok "$2" || fail 2 "channel $2 predates managed installs; the first channel with them is 0.6."
+                fi
                 channel=$2 managed=1 && shift
                 ;;
             --update) update=1 managed=1 ;;

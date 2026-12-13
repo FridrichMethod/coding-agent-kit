@@ -82,9 +82,9 @@ flowchart LR
 ## Quick start
 
 ```sh
-# Install: a managed install that follows the newest patch release of the 0.9 channel;
-# it links the launchers into ~/.local/bin, which must be on PATH
-curl -fsSL https://raw.githubusercontent.com/FridrichMethod/coding-agent-kit/main/install.sh | sh -s -- --channel 0.9
+# Install the latest commit on main. Put ~/.local/bin on PATH.
+curl -fsSL https://raw.githubusercontent.com/FridrichMethod/coding-agent-kit/main/install.sh | sh -s -- --channel main
+codex-as --version
 
 # Add and run accounts: a new name asks [y/N], logs in natively, saves the credentials and continues
 codex-as work
@@ -93,11 +93,16 @@ claude-as personal
 # Keep 10% of the 5-hour and 40% of the weekly limit unused for this launch
 codex-as --reserve-5h 10 --reserve-weekly 40 work
 
-# Update to a newer patch, which never changes a public interface, or remove (--purge: also the managed root)
+# Update the selected channel, or remove the links (--purge also removes the managed root)
 "${XDG_DATA_HOME:-$HOME/.local/share}/coding-agent-kit/current/install.sh" --update
 "${XDG_DATA_HOME:-$HOME/.local/share}/coding-agent-kit/current/install.sh" --uninstall
 ```
 
+- **Updates.** The install command above opts into every commit on `main`,
+  including untagged changes. The same command switches an existing managed
+  install. For patch releases only, choose a numeric channel such as
+  `--channel 0.10`. A first install without `--channel` uses the newest
+  release's minor line. See [managed install](docs/install.md#managed-install).
 - **Codex enrolment** uses device login, which must be enabled in the
   account's Security settings or by the workspace admin
   ([adding accounts](docs/account-launchers.md#daily-use-and-adding-accounts)).
@@ -137,7 +142,7 @@ claude-as --label personal "me@example.com"
 | `claude-as --label NAME [LABEL]` | sets a Claude label, asks for it, or clears it with an empty one |
 | `--show-config` | the configuration in effect |
 | `-h`, `--help` | the help |
-| `-V`, `-v`, `--version` | the kit's release and install form, such as `coding-agent-kit 0.9.0 (managed v0.9.0, channel 0.9)`; `NAME --version` prints the native CLI's |
+| `-V`, `-v`, `--version` | the kit version and install form, including the full commit ID on the managed `main` channel. `NAME --version` prints the native CLI's version. |
 
 Own options count only as the first argument, by exact match; native options
 go after NAME, and any other dash word before it is refused with a hint

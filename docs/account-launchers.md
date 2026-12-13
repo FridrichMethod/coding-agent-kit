@@ -60,12 +60,16 @@ codex-as: an account name must follow --reserve-5h and --reserve-weekly.
 
 | FORM | When |
 | --- | --- |
+| `managed main-COMMIT, channel main` | the resolved directory is `releases/main-COMMIT`, where `COMMIT` is the full 40- or 64-digit hexadecimal Git object ID |
 | `managed vX.Y.Z, channel X.Y` | the directory is `vX.Y.Z` in a `releases` directory, as in a managed install; the channel comes from the managed root's `channel` file and is left out when that is missing or malformed |
 | `checkout ROOT` | `ROOT/.git` exists: a clone, a worktree or a submodule |
 | `files ROOT` | anything else, such as copied files |
 | `unknown` | the launcher cannot resolve its own location |
 
-A session started before a managed update keeps its release, and that release's launchers keep printing it. A checkout between tags prints the release its launchers name, the first heading of its CHANGELOG, and no commit.
+The `main` channel identifies each installed commit even when consecutive
+commits share a version number. The version comes from the launcher's
+literal, which matches the first version heading in `CHANGELOG.md`.
+A linked checkout reports its directory.
 
 ```text
 $ codex-as --version

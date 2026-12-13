@@ -5,7 +5,7 @@ set -eu
 umask 077
 # The kit release of this launcher; tests/test_config.py checks it against
 # the first heading of CHANGELOG.md.
-_claude_as_version=0.10.1
+_claude_as_version=0.11.0
 # Only style this command's heading, never the native Claude streams.
 _claude_as_message() {
     if [ -z "${NO_COLOR:-}" ] && [ "${TERM:-}" != dumb ] &&
@@ -51,8 +51,7 @@ _claude_as_locate() {
     }
 }
 # The install form that --version names, from the physical root alone: a
-# release of a managed root (ROOT is .../releases/vX.Y.Z, its channel in
-# ../../channel), a checkout (ROOT/.git exists), copied files, or unknown.
+# managed release or main commit, checkout, copied files, or unknown.
 _claude_as_form() {
     if ! _claude_as_locate 2>/dev/null; then
         printf unknown
@@ -62,6 +61,15 @@ _claude_as_form() {
     case ${_claude_as_root%/*} in
         */releases)
             case $_claude_as_tag in
+                main-*[!0123456789abcdef]*) ;;
+                main-*)
+                    case ${#_claude_as_tag} in
+                        45 | 69)
+                            printf 'managed %s, channel main' "$_claude_as_tag"
+                            return 0
+                            ;;
+                    esac
+                    ;;
                 v*[!0123456789.]* | v*.*.*.*) ;;
                 v[0123456789]*.[0123456789]*.[0123456789]*)
                     _claude_as_channel=

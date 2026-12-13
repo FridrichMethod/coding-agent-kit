@@ -4,7 +4,7 @@
 
 # The kit release of this launcher; tests/test_config.py checks it against
 # the first heading of CHANGELOG.md.
-_codex_as_version=0.10.1
+_codex_as_version=0.11.0
 
 # Native Codex gets the caller's umask, variables, cwd and options; the Python
 # launcher writes its own files under umask 077.
@@ -52,8 +52,7 @@ _codex_as_locate() {
     }
 }
 # The install form that --version names, from the physical root alone: a
-# release of a managed root (ROOT is .../releases/vX.Y.Z, its channel in
-# ../../channel), a checkout (ROOT/.git exists), copied files, or unknown.
+# managed release or main commit, checkout, copied files, or unknown.
 _codex_as_form() {
     if ! _codex_as_locate 2>/dev/null; then
         printf unknown
@@ -63,6 +62,15 @@ _codex_as_form() {
     case ${_codex_as_root%/*} in
         */releases)
             case $_codex_as_tag in
+                main-*[!0123456789abcdef]*) ;;
+                main-*)
+                    case ${#_codex_as_tag} in
+                        45 | 69)
+                            printf 'managed %s, channel main' "$_codex_as_tag"
+                            return 0
+                            ;;
+                    esac
+                    ;;
                 v*[!0123456789.]* | v*.*.*.*) ;;
                 v[0123456789]*.[0123456789]*.[0123456789]*)
                     _codex_as_channel=
