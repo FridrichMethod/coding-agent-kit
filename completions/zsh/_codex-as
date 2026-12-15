@@ -35,6 +35,7 @@ if ((i == CURRENT)) && [[ $words[CURRENT] == -* ]]; then
             '--info:show the last-seen details of an account'
             '--labels:list the accounts with their emails'
             '--show-config:show the configuration in effect'
+            '--window-plan:show window start times as JSON offline'
             '--start-window:start a usage window if due (consumes quota)'
         )
     fi

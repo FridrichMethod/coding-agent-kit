@@ -29,7 +29,7 @@ _codex_as() {
     elif [ "$i" -eq "$COMP_CWORD" ]; then
         case $i:$word in
             # The own options count only as the first argument.
-            1:-*) words="--help --version --list --info --labels --show-config --start-window$flags" ;;
+            1:-*) words="--help --version --list --info --labels --show-config --window-plan --start-window$flags" ;;
             *:-*) words=$flags ;;
             *) words=$(command codex-as --list-accounts 2>/dev/null) || return ;;
         esac
