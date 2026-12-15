@@ -874,6 +874,8 @@ class HookSelection(unittest.TestCase):
 
 FAKE = r'''
 import json, os, pathlib, re, signal, subprocess, sys, time, tomllib
+if os.environ.get("FAKE_REQUEST"):
+    print("fabricated-sensitive native stderr", file=sys.stderr)
 if sys.argv[1:] == ["--version"]:
     print(os.environ.get("FAKE_VERSION", "codex-cli 0.169.0"))
     if os.environ.get("FAKE_BREAK"):
@@ -883,12 +885,19 @@ args = sys.argv[1:]
 if os.environ.get("FAKE_READY"):
     signal.signal(signal.SIGINT, signal.SIG_DFL)  # ends by the signal, as native Codex does
     signal.signal(signal.SIGQUIT, lambda signum, frame: os._exit(131))  # as a shell reports a quit, without a core
-    pathlib.Path(os.environ["FAKE_READY"]).touch()
+    pathlib.Path(os.environ["FAKE_READY"]).write_text(str(os.getpid()))
+    if os.environ.get("FAKE_REQUEST_INTERRUPT"):
+        os.killpg(os.getppid(), signal.SIGINT)  # Ctrl-C to the launcher's foreground group
     time.sleep(60)
 launch = os.environ.get("CODING_AGENT_KIT_GUARD")
 state = json.loads(launch)["state"] if launch else None
 record = {"args": args, "env": dict(os.environ), "launched": bool(state) and os.path.isfile(state + ".launched"),
           "hooks": [], "events": []}
+if os.environ.get("FAKE_REQUEST"):
+    os.chdir(args[args.index("-C") + 1])
+    record.update(mode=os.stat(".").st_mode & 0o777, files=os.listdir(), stdin=sys.stdin.read())
+    if os.environ.get("FAKE_LOGIN"):
+        pathlib.Path(os.environ["CODEX_HOME"], "auth.json").write_text(os.environ["FAKE_LOGIN"])
 names = {"prompt": "UserPromptSubmit", "tool": "PreToolUse"}
 
 
@@ -1025,6 +1034,34 @@ except (OSError, ValueError):
 pathlib.Path(os.environ["FAKE_RECORD"]).write_text(json.dumps(record))
 print("fake codex ran")
 sys.exit(int(os.environ.get("FAKE_EXIT", "0")))
+'''
+
+# Exercise the internal entry point with a caller's stdin and both native output streams observable.
+REQUEST = r'''
+import json, os, sys
+sys.path.insert(0, sys.argv[1])
+import launch
+launch.CALLER_UMASK = os.umask(0o077)
+if os.environ.get("FAKE_READY"):
+    launch.REQUEST_TIMEOUT = 1
+calls = []
+
+class Attempt:
+    def claim(self, owner):
+        calls.append(["claim", owner])
+        return owner == sys.argv[3]
+
+    def confirm(self, owner, snapshot):
+        calls.append(["confirm", owner, snapshot])
+        return sys.argv[4] == "yes"
+
+try:
+    result = launch.start_request(launch.settings.load(), sys.argv[2], Attempt())
+except (OSError, ValueError) as error:
+    launch.guard.report(error)
+    result = 1
+print(json.dumps(calls), flush=True)
+sys.exit(launch.exit_status(result))
 '''
 USER, WORKSPACE = "user-fixture-A", "workspace-fixture-A"
 THREAD = "019a0000-0000-7000-8000-00000000000a"
@@ -1561,6 +1598,128 @@ class GuardedLaunch(unittest.TestCase):
     def guarded(self, interactive=True):
         return [*self.head(interactive), "-c", PROMPT_HOOK, "-c", TOOL_HOOK, "-c", "features.goals=false",
                 "--disable", "goals"]
+
+    def request(self, account="A", owner=TAG, confirm=True, lines=None, **env):
+        self.record.unlink(missing_ok=True)
+        if lines is None:
+            lines = literal_turn(TURN_1, THREAD, 7, calls=0)
+        rollouts = [{"thread": THREAD, "creator": [USER, WORKSPACE], "lines": lines}]
+        result = subprocess.run([sys.executable, "-I", "-B", "-S", "-c", REQUEST, str(self.kit / "lib/codex-as"),
+                                 account, owner, "yes" if confirm else "no"], cwd=self.cwd, text=True, capture_output=True,
+                                env=dict(self.env, TMPDIR=str(self.base), FAKE_REQUEST="1",
+                                         FAKE_ROLLOUTS=json.dumps(rollouts), **env),
+                                input="caller data", start_new_session=True, timeout=15)
+        self.assertNotIn("Traceback", result.stderr)
+        self.assertNotIn("fabricated-sensitive", result.stdout + result.stderr)
+        self.assertEqual(self.launches(), [])
+        return result, json.loads(result.stdout)
+
+    def test_window_request_runs_one_private_guarded_exec_and_confirms_its_own_snapshot(self):
+        self.trusted()
+        self.configure("[usage_reserve.codex_accounts.A]\nfive_hour = 10\n")
+        (self.cwd / ".codex").mkdir()
+        (self.cwd / ".codex/config.toml").write_text("[features]\nhooks = false\n")
+        result, calls = self.request()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        record = self.recorded()
+        directory = Path(record["args"][record["args"].index("-C") + 1])
+        self.assertFalse(directory.exists())
+        self.assertEqual((record["mode"], record["files"], record["stdin"]), (0o700, [], ""))
+        self.assertEqual(record["args"], [*self.guarded(False), "exec", "-C", str(directory), "--skip-git-repo-check",
+                                          "--sandbox", "read-only", "-c", 'model_reasoning_effort="low"',
+                                          "Reply only with OK. Do not use tools."])
+        self.assertEqual(record["hooks"], [["prompt", 0, "", ""]])
+        snapshot = self.attested()["usage"]
+        self.assertEqual(snapshot["primary"]["used_percent"], 7)
+        self.assertEqual(json.loads((self.state / "accounts/codex-A.json").read_text())["usage"], snapshot)
+        self.assertEqual(calls, [["claim", TAG], ["confirm", TAG, snapshot]])
+
+    def test_window_request_requires_a_reserve_marker_login_and_normal_preflight_before_claim(self):
+        def refused(reason, **options):
+            result, calls = self.request(**options)
+            self.assertEqual(result.returncode, 1)
+            self.assertIn(reason, result.stderr)
+            self.assertEqual(calls, [])
+            self.assertFalse(self.record.exists())
+
+        refused("reserve")
+        self.configure("[usage_reserve]\nweekly = 10\n")
+        refused("tool hook")
+        self.trusted()
+        refused("account", account="missing")
+        self.assertFalse((self.root / "accounts/missing").exists())
+        refused("version", FAKE_VERSION="codex-cli 0.15.0-fabricated-sensitive")
+        refused("OPENAI_API_KEY", OPENAI_API_KEY="fabricated-sensitive-key")
+        (self.home / ".secrets/codex-A.json").write_text('{"OPENAI_API_KEY":"fabricated-sensitive-key"}')
+        refused("ChatGPT")
+        self.credential("A", USER, WORKSPACE)
+        (self.root / "config.toml").write_text("[features]\nhooks = false\n")
+        refused("hooks feature off")
+
+    def test_window_request_an_unclaimed_login_skips_exec_and_preserves_the_marker(self):
+        self.trusted()
+        self.configure("[usage_reserve]\nfive_hour = 10\n")
+        result, calls = self.request(owner=TAG_B)
+        self.assertEqual((result.returncode, result.stderr, calls), (0, "", [["claim", TAG]]))
+        self.assertFalse(self.record.exists())
+        self.assertTrue(self.marker.exists())
+
+    def test_window_request_needs_a_fresh_witnessed_reply_and_an_unblocked_success(self):
+        self.configure("[usage_reserve]\nfive_hour = 10\n")
+        self.seed(self.guard_dir / "codex-usage-A.json",
+                  {"owner": TAG, "usage": usage_of(2, int(time.time())), "launch": "codex-as-A-1-1",
+                   "rollout": f"2026/11/22/rollout-2026-11-22T10-00-00-{UUID}.jsonl"})
+        lines = literal_turn(TURN_1, THREAD, 7, calls=0)
+        for name, options in (
+            ("no reply", {"lines": []}),
+            ("no usage", {"lines": literal_turn(TURN_1, THREAD, None, calls=0)}),
+            ("scan only", {"lines": [ANSWER, snapshot(9)], "FAKE_HOOKS": '["prompt"]'}),
+            ("old", {"lines": at(time.time() - 60, lines)}),
+            ("future", {"lines": at(time.time() + 60, lines)}),
+            ("blocked", {"FAKE_BLOCKED": json.dumps({"kind": "bytes", "hex": b"fabricated-sensitive".hex()})}),
+            ("failed", {"FAKE_EXIT": "17"}),
+            ("new workspace", {"FAKE_LOGIN": login("A", USER, "workspace-fixture-B")}),
+        ):
+            with self.subTest(name=name):
+                self.trusted()
+                result, calls = self.request(**options)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(calls, [["claim", TAG]])
+                self.assertTrue(self.record.exists())
+                # The fake reuses THREAD and TURN_1, even for runs in the same second.
+                for path in (self.root / "sessions").glob(f"*/*/*/rollout-*-{THREAD}.jsonl"):
+                    path.unlink()
+
+    def test_window_request_a_guard_denial_beats_a_zero_exit(self):
+        self.trusted()
+        self.configure("[usage_reserve]\nfive_hour = 10\n")
+        self.seed(self.guard_dir / "codex-usage-A.json",
+                  {"owner": TAG, "usage": usage_of(95, int(time.time())), "launch": "codex-as-A-1-1",
+                   "rollout": f"2026/11/22/rollout-2026-11-22T10-00-00-{UUID}.jsonl"})
+        result, calls = self.request(lines=refused_turn(TURN_1, THREAD))
+        self.assertEqual(self.recorded()["hooks"][0][:2], ["prompt", 2])
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(calls, [["claim", TAG]])
+
+    def test_window_request_needs_the_confirmation_to_succeed(self):
+        self.trusted()
+        self.configure("[usage_reserve]\nfive_hour = 10\n")
+        result, calls = self.request(confirm=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(calls, [["claim", TAG], ["confirm", TAG, self.attested()["usage"]]])
+
+    def test_window_request_reaps_the_child_on_timeout_or_interrupt(self):
+        self.trusted()
+        self.configure("[usage_reserve]\nfive_hour = 10\n")
+        ready = self.base / "ready"
+        for interrupt, status in (("", 1), ("yes", -signal.SIGINT)):
+            with self.subTest(interrupt=interrupt):
+                ready.unlink(missing_ok=True)
+                result, calls = self.request(FAKE_READY=str(ready), FAKE_REQUEST_INTERRUPT=interrupt)
+                self.assertEqual(result.returncode, status, result.stderr)
+                self.assertEqual(calls, [["claim", TAG]])
+                with self.assertRaises(ProcessLookupError):
+                    os.kill(int(ready.read_text()), 0)
 
     def test_without_reserves_a_launch_is_unchanged_and_passes_no_guard(self):
         inherited = dict.fromkeys(VARIABLES, "inherited")

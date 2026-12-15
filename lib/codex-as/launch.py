@@ -127,27 +127,39 @@ CALLER_UMASK = -1
 RERAISED = {signal.SIGINT, signal.SIGTERM, signal.SIGHUP, signal.SIGQUIT, signal.SIGKILL, signal.SIGPIPE}
 
 
+def signal_group(child, signum):
+    try:
+        os.killpg(child.pid, signum)
+    except ProcessLookupError:
+        pass
+
+
 class Supervision:
     """From just before native Codex starts until post-run repair ends: forward termination
     (SIGTERM, SIGHUP, SIGQUIT) to it and ignore Ctrl-C, which the terminal already delivers to
-    its whole process group. Termination after it exits waits for the repair to finish, then
-    ends the launcher."""
+    its whole process group. An unattended request has its own process group, so forward Ctrl-C
+    there too. Termination after it exits waits for the repair to finish, then ends the launcher."""
 
     def __init__(self):
         self.child, self.pending, self.late, self.previous = None, [], [], {}
+        self.separate_group = False
 
     def forward(self, signum, frame):
         if self.child is None:
             self.pending.append(signum)
+        elif signum == signal.SIGINT and not self.separate_group:
+            return
         elif self.child.poll() is None:
-            self.child.send_signal(signum)
+            if self.separate_group:
+                signal_group(self.child, signum)
+            else:
+                self.child.send_signal(signum)
         else:
             self.late.append(signum)
 
     def __enter__(self):
-        for signum, handler in ((signal.SIGINT, lambda signum, frame: None), (signal.SIGTERM, self.forward),
-                                (signal.SIGHUP, self.forward), (signal.SIGQUIT, self.forward)):
-            self.previous[signum] = signal.signal(signum, handler)
+        for signum in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP, signal.SIGQUIT):
+            self.previous[signum] = signal.signal(signum, self.forward)
         SUPERVISION.append(self)
         return self
 
@@ -162,14 +174,41 @@ class Supervision:
 SUPERVISION = []
 
 
-def run_native(command, env, fd=None):
+def check_version(codex, *, unattended):
+    """Keep the native version and its diagnostics out of unattended output, even on refusal."""
+    options = dict(stderr=subprocess.DEVNULL, timeout=10) if unattended else {}
+    try:
+        version = subprocess.run([codex, "--version"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                 text=True, check=False, **options)
+        if not version.returncode:
+            guard.codex_version(version.stdout)
+        return version.returncode
+    except subprocess.TimeoutExpired:
+        guard.fail("Codex version check timed out; no launch performed.")
+    except ValueError:
+        if not unattended:
+            raise
+        guard.fail("cannot verify Codex version %d.%d.%d or newer; no launch performed." % guard.MINIMUM_VERSION)
+
+
+def run_native(command, env, fd=None, *, timeout=None):
     """Run native Codex; the result is negative for a signal, like Popen.returncode."""
-    child = subprocess.Popen(command, env=env, pass_fds=() if fd is None else (fd,), umask=CALLER_UMASK)
+    # Only the unattended request has a deadline. Include a native wrapper's children in the timeout.
+    options = {} if timeout is None else dict(stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                              stderr=subprocess.DEVNULL, process_group=0)
+    child = subprocess.Popen(command, env=env, pass_fds=() if fd is None else (fd,), umask=CALLER_UMASK, **options)
     for supervision in SUPERVISION:
+        supervision.separate_group = timeout is not None
         supervision.child = child
         for signum in supervision.pending:
             supervision.forward(signum, None)
-    return child.wait()
+    try:
+        return child.wait(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        signal_group(child, signal.SIGKILL)
+        child.wait()
+        guard.warn("Codex timed out; the usage window start could not be confirmed.")
+        return 1
 
 
 def exit_status(result):
@@ -209,27 +248,29 @@ def noted_turns(state):
 
 
 def recorded(layout, raw, state):
-    """(snapshot or None, viewed) of a guarded run from the turns its hooks named (noted_turns of STATE):
+    """(snapshot or None, viewed, matching login tag or None) from the turns the hooks named (noted_turns of STATE):
     the newest snapshot of the general family in those turns of the rollouts those hooks were called in,
     whoever created the thread, and whether the part read of any such rollout, its last usage.TAIL bytes,
     names a turn at all (usage.witnessed): that rollout is viewed, and what stands there outside the noted
-    turns is not this launch's, so a viewed rollout without a snapshot of them gives none. (None, False)
+    turns is not this launch's, so a viewed rollout without a snapshot of them gives none. (None, False, None)
     without a noted turn: no guard, hooks that Codex did not run or whose events named no turn, or a guard
     older than the notes. A snapshot found also goes into the account's attested usage, codex-usage-NAME.json
     beside the launch's state, when RAW, the login read after the run, has the tag the launcher noted at the
     start; that write is best effort on its own, so it never keeps the account record from its snapshot."""
     notes = noted_turns(state)
     if not notes or not notes[1]:
-        return None, False
+        return None, False, None
     snapshot, rel, viewed = usage.witnessed(layout.root, notes[1], skew=SKEW)
+    tag = None
     if snapshot is not None and notes[0] is not None:
         try:
             if usage.tag(storage.owner(raw)) == notes[0]:
+                tag = notes[0]
                 usage.keep(metadata, Path(os.path.dirname(state)) / f"codex-usage-{layout.name}.json", notes[0],
                            snapshot, time.time(), rel, os.path.basename(state))
         except (OSError, ValueError, TypeError, KeyError, AttributeError, IndexError, UnicodeError, RecursionError):
             pass
-    return snapshot, viewed
+    return snapshot, viewed, tag
 
 
 def remember(config, layout, raw=None, plan=None, begun=None, state=None):
@@ -248,14 +289,18 @@ def remember(config, layout, raw=None, plan=None, begun=None, state=None):
     run_threads opens them, since a file server's clock may lag this host's, and counts a snapshot only
     when its own line is stamped from BEGUN on, to the millisecond as in span, so what an earlier run
     left in a session this run resumed, perhaps another account's and perhaps an instant before this
-    launch, is never recorded as this account's. The record takes the newest snapshot by its own time."""
+    launch, is never recorded as this account's. The record takes the newest snapshot by its own time.
+    Return (login tag, snapshot) only from this login's noted turns, never the scan or stored data."""
+    witnessed = None
     try:
         if raw is None:
             raw = guard.credential(layout.target)
         email, kind = storage.profile(raw)
         seen = None
         if plan is not None:
-            seen, viewed = recorded(layout, raw, state)
+            seen, viewed, tag = recorded(layout, raw, state)
+            if tag is not None:
+                witnessed = tag, seen
             ran = state is not None and any(os.path.lexists(f"{state}.ran.{hook}") for hook in ("prompt", "tool"))
             if not viewed and (state is None or ran):
                 seen = usage.latest(layout.root, set(plan.continued), storage.owner(raw), begun - STAMPED, time.time(),
@@ -276,6 +321,7 @@ def remember(config, layout, raw=None, plan=None, begun=None, state=None):
         metadata.write(path, {key: value for key, value in record.items() if value is not None})
     except (OSError, ValueError, TypeError, KeyError, AttributeError, UnicodeError, RecursionError):
         pass
+    return witnessed
 
 
 MENDED = ("Codex had replaced the account session_index.jsonl link with a copy of its own, as it does when it deletes "
@@ -693,12 +739,13 @@ def unenforced(state, threads, begun, ended):
     return found, None if found else missed([*either, *maybe], prompt)
 
 
-def after_guarded(plan, account, state, marker, threads, begun, ended):
+def after_guarded(plan, account, state, marker, threads, begun, ended, *, show_block=True):
     """After a guarded run: the guard's latest block message of a headless run, which Codex itself
     does not show; then, when this run's THREADS show that Codex did not run the guard's hooks, the
     warning, and the marker goes, so headless runs wait until an interactive launch has trusted them
     again; when only a session that may be another client's shows it, a notice, and the marker stays.
-    The marker goes before anything is printed, and printing never fails (check.emit)."""
+    The marker goes before anything is printed, and printing never fails (check.emit). Return False on a
+    missed hook. The unattended request checks for the block file without displaying its contents."""
     missing = unsure = None
     if threads is not None:  # else what the run did cannot be told
         try:
@@ -710,7 +757,7 @@ def after_guarded(plan, account, state, marker, threads, begun, ended):
             os.unlink(marker)
         except OSError:
             pass
-    if plan.form == "headless":
+    if show_block and plan.form == "headless":
         try:
             message = blocked_message(state)
         except OSError:
@@ -728,6 +775,7 @@ def after_guarded(plan, account, state, marker, threads, begun, ended):
                    f"{unsure} (not trusted, disabled, or managed hooks only), and the check after the run cannot tell "
                    f"which client wrote it. If it was this run, start codex-as {account} interactively and trust them "
                    "in \"Hooks need review\".")
+    return missing is None
 
 
 def main(args):
@@ -758,6 +806,23 @@ def main(args):
         return 0
     if args and args[0] not in OPTIONS and PLAIN.fullmatch(args[0]) and (word := shown(args[0])):
         guard.fail(f"{word} is not a codex-as option; native options go after NAME (codex-as NAME {word} ...)")
+    return launch_account(config, args, reserves)
+
+
+REQUEST_TIMEOUT = 120
+
+
+def start_request(config, account, attempt):
+    """One guarded exec. Only the attempt can claim the login or confirm the window from its own reply."""
+    if attempt is None:
+        guard.fail("a usage window start requires an attempt.")
+    with tempfile.TemporaryDirectory(prefix="codex-as-request-") as directory:
+        args = [account, "exec", "-C", directory, "--skip-git-repo-check", "--sandbox", "read-only",
+                "-c", 'model_reasoning_effort="low"', "Reply only with OK. Do not use tools."]
+        return launch_account(config, args, reserve.Overrides(), attempt)
+
+
+def launch_account(config, args, reserves, attempt=None):
     if not args or not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_-]*", args[0]):
         guard.fail("invalid account name (ASCII letters, digits, _ or -; no leading -).")
     account, *native_args = args
@@ -767,6 +832,8 @@ def main(args):
     # With a reserve on, the forms that run model work here get the guard; the plain ones (no model
     # work, help and version) launch as without reserves.
     guarding = not policy.off and plan.form != "plain"
+    if attempt is not None and not guarding:
+        guard.fail(f"{account}: a usage window start requires a configured usage reserve.")
     if guarding:
         unguardable(account, plan)
         try:
@@ -789,13 +856,14 @@ def main(args):
     layout = storage.Layout(guard, account, config)
     sqlite = storage.shared_sqlite(guard, layout.root, plan.cwd, plan.profile)
     layout.root_check()
-    version = subprocess.run([codex, "--version"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                             text=True, check=False)
-    if version.returncode:
-        return version.returncode
-    guard.codex_version(version.stdout)
+    if attempt is not None and not os.path.lexists(layout.target):
+        guard.fail(f"no account {account}.")
+    if status := check_version(codex, unattended=attempt is not None):
+        return status
     if guarding:
         directory, marker, record = guarded(config, account, plan, layout)
+        if attempt is not None:
+            guard.private_metadata(marker)
     env = os.environ.copy()
     env["CODEX_HOME"] = str(layout.home)
     env["CODEX_SQLITE_HOME"] = str(sqlite)
@@ -823,7 +891,8 @@ def main(args):
         except OSError:
             arrived = None  # a launch arriving later cannot be told: this one is never alone
         if alone:
-            enroll(layout, codex)
+            if attempt is None:
+                enroll(layout, codex)
             if layout.prepare():
                 guard.warn(MENDED)
             fcntl.flock(layout.fd, fcntl.LOCK_SH)
@@ -839,6 +908,8 @@ def main(args):
                 tag = usage.tag(storage.owner(baseline))
             except (ValueError, KeyError, TypeError, AttributeError, IndexError, UnicodeError, RecursionError):
                 tag = None
+            if attempt is not None and tag is None:
+                guard.fail(f"{account}: cannot identify the ChatGPT login.")
         remember(config, layout, baseline)
         if plan.profile is not None:
             layout.link_profile(plan.profile)
@@ -868,12 +939,18 @@ def main(args):
                     except OSError as error:  # a full disk or a home directory at its quota, say
                         guard.fail(f"{directory}: cannot record this launch's usage reserve state "
                                    f"({error.strerror or error}).")
-                    print(guard.styled("codex-as: " + policy.describe() + "; hooks refuse new prompts and tool calls "
-                                       "at a reserve.", "36", 2), file=sys.stderr)
+                    if attempt is None:
+                        print(guard.styled("codex-as: " + policy.describe() + "; hooks refuse new prompts and tool calls "
+                                           "at a reserve.", "36", 2), file=sys.stderr)
+                    elif not attempt.claim(tag):
+                        return 0
                 # The span of this run's own lines, for the check after it and for the account record of a run
                 # that the scan records.
                 begun = time.time()
-                result = run_native(command, env, layout.fd)
+                if attempt is None:
+                    result = run_native(command, env, layout.fd)
+                else:
+                    result = run_native(command, env, layout.fd, timeout=REQUEST_TIMEOUT)
                 ended = time.time()
             finally:
                 layout.close()
@@ -881,10 +958,23 @@ def main(args):
             # client of the account at the run's start or end, and none arrived meanwhile.
             alone = post_run(layout, baseline) and alone and layout.size == arrived
             threads = None if state is None else this_run(layout, plan, baseline, begun, ended, alone)
+            witnessed = None
             if os.path.lexists(layout.target):
-                remember(config, layout, plan=plan, begun=begun, state=state)
+                witnessed = remember(config, layout, plan=plan, begun=begun, state=state)
             if state is not None:
-                after_guarded(plan, account, state, marker, threads, begun, ended)
+                enforced = after_guarded(plan, account, state, marker, threads, begun, ended, show_block=attempt is None)
+                if attempt is not None and result == 0:
+                    if not enforced or os.path.lexists(state + ".blocked") or not os.path.lexists(state + ".ran.prompt"):
+                        return 1
+                    if not witnessed:
+                        return 1
+                    owner, snapshot = witnessed
+                    if owner != tag or not int(begun) <= snapshot["seen_at"] <= ended:
+                        return 1
+                    current = layout.validate()
+                    if not storage.same_identity(current, baseline) or usage.tag(storage.owner(current)) != tag:
+                        return 1
+                    return 0 if attempt.confirm(tag, snapshot) else 1
         finally:
             if state is not None:
                 guard_launch.forget(state)
