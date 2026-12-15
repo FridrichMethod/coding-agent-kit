@@ -137,6 +137,24 @@ class WindowStart(unittest.TestCase):
         self.reading(slot(300, self.now - 60), slot(10080, self.now))
         self.assert_plan(A=("waiting", self.now + 15))
 
+    def test_public_plan_after_a_guarded_start_uses_the_new_reset_and_leaves_the_event_for_the_consumer(self):
+        self.kit.trusted()
+        events = self.kit.guard_dir / "window-events"
+        events.mkdir(mode=0o700)
+        self.reading(slot(10080, self.now - 60))
+
+        def public_plan():
+            result = self.kit.run_codex("--window-plan")
+            self.assertEqual((result.returncode, result.stderr), (0, ""))
+            self.assertFalse(self.kit.record.exists())
+            return json.loads(result.stdout)["accounts"]["A"]
+
+        self.assertEqual(public_plan(), {"state": "due", "next_at": self.now - 45})
+        self.assertEqual(list(events.iterdir()), [])
+        self.check(env=self.reply(slot(10080, self.now + 604800)), ran=True)
+        self.assertEqual(public_plan(), {"state": "waiting", "next_at": self.now + 604815})
+        self.assertEqual((events / "pending").read_bytes(), b"")
+
     def test_window_plan_waits_for_every_reserve_and_keeps_only_pending_targets_at_release(self):
         weekly = slot(10080, self.now - 60)
         self.reading(weekly, slot(300, self.now + 10, 90))

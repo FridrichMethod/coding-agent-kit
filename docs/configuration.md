@@ -206,8 +206,9 @@ five_hour = false
 
 Both fields are optional TOML booleans and default to `false`. Each
 `[window_start.NAME]` applies only to that Codex account. There is no global
-opt-in. The setting takes effect only when a caller invokes
-`codex-as --start-window NAME`. The kit installs no schedule. To turn off
+opt-in. `codex-as --window-plan` lists enabled names. Only a call to
+`codex-as --start-window NAME` can spend quota on a window start.
+The kit installs no schedule. To turn off
 future starts, remove the table or set both fields to `false`.
 
 The command needs a configured reserve on at least one window, since
@@ -381,13 +382,16 @@ TOOL: PARENT does not exist; create it, owned by you and not group or other writ
 
 ## --show-config, --list and the account queries
 
-These are the launcher's own queries: `--show-config`, `--list` (`-l`) and
+The launchers accept `--show-config`, `--list` (`-l`) and
 `--labels` accepted only as the single argument, `--info NAME` (`-i NAME`)
 only with one account name. The aliases `--list-accounts`,
 `--account-labels` and `--account-info NAME` are accepted too; the account
 launchers documentation lists every own option. They read metadata only: no
 environment or argument checks, no directory is created, no native CLI
 starts, no credential is opened and nothing touches the network.
+
+Codex also accepts `--window-plan` alone. See its
+[offline JSON contract](codex-as.md#window-plan-and-change-notifications).
 
 `TOOL --show-config` prints the effective values and exits 0:
 

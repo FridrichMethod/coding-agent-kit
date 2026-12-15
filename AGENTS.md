@@ -79,6 +79,7 @@ The command-line surface is public too, guarded by the suites rather than
 and by exact match, in every spelling, aliases included, which no release drops:
 `-h`/`--help`, `-V`/`-v`/`--version`, `-l`/`--list`/`--list-accounts`, `--labels`/`--account-labels`,
 `-i`/`--info`/`--account-info NAME`, `codex-as --start-window NAME [--dry-run]`,
+`codex-as --window-plan` and its [notification contract](docs/codex-as.md#window-plan-and-change-notifications),
 `claude-as --label`/`--set-label`
 and `--show-config`, with their outputs and exit codes (`--version` prints
 `coding-agent-kit X.Y.Z (FORM)`, FORM being `managed vX.Y.Z, channel X.Y`,
@@ -153,7 +154,9 @@ The kit runs on what a host already has and stays small enough to audit.
 - Run one suite: `tests/config.sh`, `tests/codex-as.sh`, `tests/account-enrollment.sh`, `tests/account-info.sh`, `tests/standalone-e2e.sh`, `tests/managed-install.sh`, `tests/contract.sh`; usage reserves: `tests/reserves.sh`, `tests/guard.sh`, `tests/claude-guard.sh`, `tests/codex-guard.sh`, `tests/reserve-completion.sh`
 - Check Codex window starts offline with `tests/window.sh`. Only the
   explicit `--start-window` command can initiate a request for a configured
-  window. Keep previews offline and preserve the guard and per-login claim.
+  window. Keep plans and previews offline and preserve the guard and per-login
+  claim. Consumers own the optional window-events directory and remove the
+  pending file before planning. A notification failure cannot affect a launch.
 - Run checks: `pre-commit run --all-files`
 
 ## Verification

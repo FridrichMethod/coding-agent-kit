@@ -38,6 +38,7 @@ Each launcher has a few options of its own. They count only as the first argumen
 | `--labels` | `--account-labels` | `NAME<TAB>LABEL` lines, the descriptions of the zsh completions |
 | `-i NAME`, `--info NAME` | `--account-info NAME` | the last-seen details of one account ([account metadata](#account-metadata)) |
 | `codex-as --start-window NAME [--dry-run]` | | one [Codex window check](#starting-a-codex-usage-window), with a quota-consuming request only when enabled and due |
+| `codex-as --window-plan` | | [offline JSON](codex-as.md#window-plan-and-change-notifications) for all enabled Codex accounts |
 | `--show-config` | | the configuration in effect ([configuration](configuration.md)) |
 | `claude-as --label NAME [LABEL]` | `claude-as --set-label NAME [LABEL]` | sets a Claude label, asks for it, or clears it with an empty one |
 
@@ -118,12 +119,15 @@ buy a reset or redeem one.
 3. Preview with `codex-as --start-window work --dry-run`. This reads local
    state without waiting, opening a credential, writing files or starting
    Codex. A due preview still requires login and guard checks at launch.
-4. Have your scheduler invoke `codex-as --start-window work` once per minute
-   on that host. Run as the same user, with the same home, configuration and
-   state directories, and with `codex-as`, `codex` and Python 3.11+ on
-   `PATH`. Schedule only the chosen name. Splitting the two windows across
-   aliases can send two prompts even when both reset at once. The kit
-   installs no scheduled job and starts no background service.
+4. Use `codex-as --window-plan` to get an absolute time. Have your scheduler
+   wake once for the earliest target, read the plan again and invoke
+   `codex-as --start-window work` only if due. Read the new plan after the
+   request. [Watch for changed readings](codex-as.md#window-plan-and-change-notifications)
+   to move an alarm without polling. Use the same home, configuration and
+   state directories, with `codex-as`, `codex` and Python 3.11+ on `PATH`.
+   Schedule one name per login and workspace. Splitting windows across
+   aliases can send two prompts at one reset. The kit installs no scheduled
+   job and starts no background service.
 
 The command normally exits immediately. Within a minute of its target
 (reset time plus 15 seconds), it can wait up to 60 seconds and then recheck

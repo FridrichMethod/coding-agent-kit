@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.13.0
+
+- `codex-as --window-plan` prints the next useful check for each opted-in
+  account in one offline JSON query. It includes known reserve release
+  times. The query consumes no quota.
+- An external scheduler can opt into [window change notifications](docs/codex-as.md#window-plan-and-change-notifications).
+  The kit signals meaningful changes after saving a guarded reading.
+  It installs no schedule, starts no watcher and makes no background
+  request. Existing launch options and defaults are unchanged.
+
 ## 0.12.0
 
 - `codex-as --start-window NAME` can send a small, quota-consuming request

@@ -68,6 +68,62 @@ reply and the guard's stored reading must both show a new future reset
 and agree within 120 seconds. The native command can exit 0 even when
 the guard refused the prompt.
 
+## Window plan and change notifications
+
+`codex-as --window-plan` reads enrollment metadata, configuration, guarded
+readings and previous attempts once for the enabled names. It does not open
+login files, wait for a reset, start Codex, change state or access the
+network. It writes one JSON object on stdout. The version 1 schema uses
+account names as keys, in sorted order. A plan with no enabled names has
+an empty `accounts` object.
+
+```json
+{"version":1,"accounts":{"personal":{"state":"idle","next_at":null},"work":{"state":"waiting","next_at":1800000015}}}
+```
+
+`next_at` is an absolute Unix timestamp in seconds. The 15-second margin
+is already included. Use the state, never an old timestamp alone, to
+decide whether to invoke `--start-window NAME`.
+
+| State | Meaning of `next_at` |
+| --- | --- |
+| `waiting` | Earliest future target for this account. |
+| `due` | The target has passed. The guarded launcher verifies eligibility again. |
+| `blocked` | Next useful check after the limiting reserves clear, or `null` for an unknown release or 100% reserve. |
+| `idle` | `null`. No actionable reading, including stale and previously attempted resets. |
+| `unavailable` | `null`. The name is configured but is missing from the enrollment list. |
+| `error` | `null`. The account could not be planned safely. Check its policy and private state. |
+
+A valid response exits 0 even if individual accounts are unavailable or
+have errors. A command or configuration failure can prevent the entire
+query and exits nonzero. The response contains no emails, tokens or
+login hashes. Keep local labels and times private.
+
+To subscribe on one host, the consumer creates an owned, real directory
+with mode 0700 at
+`${XDG_STATE_HOME:-$HOME/.local/state}/coding-agent-kit/guard/window-events`,
+under a private guard directory. As for other kit state, a relative
+`XDG_STATE_HOME` selects the default. A successful guarded usage write
+can then create an empty 0600 `pending` file inside it. The marker covers
+all accounts and is a request to recalculate. Other guard files are private
+implementation details.
+
+The kit signals a new or lost timed reading, a different owner or set of
+supported windows, a change in reset availability or a shift of more than
+five seconds between saved readings, and a decrease in usage that could
+release a reserve. A routine increase in usage with unchanged timing
+needs no wakeup. Events coalesce until the consumer removes `pending`.
+Notifications are best effort. Small successive shifts can accumulate,
+and a service-side change is visible here only after a local guarded
+session records it.
+
+Watch for the presence of `pending`. Remove it **before** reading the plan
+and check again for its presence after processing, so concurrent updates
+survive. Replan on user startup, on changes to the window configuration,
+after each attempt and at the earliest known time. Never immediately
+rearm an unchanged, past-due failure. Preserve the other accounts' targets.
+Removing the empty subscription directory stops notifications.
+
 ## Daemon takeover
 
 ```sh
