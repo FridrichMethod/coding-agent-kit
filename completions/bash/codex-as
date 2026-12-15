@@ -29,14 +29,21 @@ _codex_as() {
     elif [ "$i" -eq "$COMP_CWORD" ]; then
         case $i:$word in
             # The own options count only as the first argument.
-            1:-*) words="--help --version --list --info --labels --show-config$flags" ;;
+            1:-*) words="--help --version --list --info --labels --show-config --start-window$flags" ;;
             *:-*) words=$flags ;;
             *) words=$(command codex-as --list-accounts 2>/dev/null) || return ;;
         esac
     elif [ "$i" -eq 1 ] && [[ ${COMP_WORDS[1]} == -* ]]; then
-        [ "$COMP_CWORD" -eq 2 ] || return
-        case ${COMP_WORDS[1]} in
-            --info | -i | --account-info) words=$(command codex-as --list-accounts 2>/dev/null) || return ;;
+        case $COMP_CWORD:${COMP_WORDS[1]} in
+            2:--info | 2:-i | 2:--account-info | 2:--start-window)
+                words=$(command codex-as --list-accounts 2>/dev/null) || return
+                ;;
+            3:--start-window)
+                case ${COMP_WORDS[2]} in
+                    '' | -* | *[!a-zA-Z0-9_-]*) return ;;
+                esac
+                words=--dry-run
+                ;;
             *) return ;;
         esac
     elif [[ ${COMP_WORDS[i]} == -* ]]; then

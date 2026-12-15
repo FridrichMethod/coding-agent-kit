@@ -1024,6 +1024,12 @@ class Launchers(unittest.TestCase):
                 for gone in ("--enroll-native", "native-login", "protected", "F12", "gate"):
                     self.assertNotIn(gone, result.stdout)
                 if tool == "codex-as":
+                    self.assertIn("--start-window NAME [--dry-run]", result.stdout)
+                    self.assertIn("weekly or 5-hour", result.stdout)
+                    self.assertIn("one tiny request", result.stdout)
+                    self.assertIn("consumes quota", result.stdout)
+                    self.assertIn("only when opted in and due", result.stdout)
+                    self.assertIn("--dry-run previews offline", result.stdout)
                     # One minimum for every launch: reserves need no newer Codex, so the help names no other version.
                     self.assertIn("and Codex 0.161.0 or newer, also with reserves; no upper limit.", result.stdout)
                     self.assertEqual(re.findall(r"\d+\.\d+\.\d+", "\n".join(result.stdout.splitlines()[:-1])), ["0.161.0"])
@@ -1034,6 +1040,7 @@ class Launchers(unittest.TestCase):
                     self.assertIn("Refuses login (not login status), logout, app-server --startup-sign-out, agents,",
                                   result.stdout)
                 else:
+                    self.assertNotIn("--start-window", result.stdout)
                     self.assertIn("and Claude Code 2.1.296 or newer with reserves; no upper limit.", result.stdout)
                     self.assertIn("With a reserve on, forms the hooks cannot cover are refused (-p, redirected output, "
                                   "--bg, agents, --settings).", result.stdout)
@@ -1048,6 +1055,50 @@ class Launchers(unittest.TestCase):
                 self.assertEqual((result.returncode, result.stdout.splitlines()[-1], result.stderr),
                                  (0, f"Details and manual repair: {URL}", ""))
         self.assertIn("Concurrent accounts", self.run_tool([self.kit / "bin/codex-as", "--help"]).stdout)
+
+    def test_start_window_forwards_only_its_exact_forms_and_leaves_native_words_alone(self):
+        write(self.fakes / "python3", "#!/bin/sh\nprintf '%s\\n' \"$@\"\n", 0o700)
+        for args in (["--start-window", "A"], ["--start-window", "_work-2", "--dry-run"],
+                     ["A", "--start-window", "B", "--dry-run"], ["A", "exec", "--start-window is native"]):
+            with self.subTest(args=args):
+                result = self.run_tool([self.kit / "bin/codex-as", *args])
+                self.assertEqual((result.returncode, result.stderr), (0, ""))
+                self.assertEqual(result.stdout.splitlines(), ["-I", "-B", "-S", str(self.kit / "lib/codex-as/launch.py"),
+                                                             *args])
+
+    def test_start_window_rejects_malformed_commands_before_python(self):
+        write(self.fakes / "python3", '#!/bin/sh\necho called >>"$FAKE_RECORD"\nexit 97\n', 0o700)
+        before = snapshot(self.home)
+        for args in (["--start-window=private"], ["--start-windo", "A"], ["--start-window"], ["--start-window", ""],
+                     ["--Start-Window", "A"], ["--start-window", "A", "--DRY-RUN"],
+                     ["--start-window", "-A"], ["--start-window", "A/B"], ["--start-window", "A B", "--dry-run"],
+                     ["--start-window", "--dry-run", "A"], ["--start-window", "A", "--dry-run=private"],
+                     ["--start-window", "A", "--dry-run", "--dry-run"], ["--start-window", "A", "exec"],
+                     ["--start-window", "A", "--reserve-weekly", "off"], ["--start-window", "--reserve-5h", "A"]):
+            with self.subTest(args=args):
+                # An inherited Bash nocasematch must never turn a near miss into a quota-consuming command.
+                result = self.run_tool([self.kit / "bin/codex-as", *args], {"BASHOPTS": "nocasematch"})
+                self.assertEqual((result.returncode, result.stdout), (2, ""), result.stderr)
+                self.assertTrue(result.stderr.startswith("codex-as: "), result.stderr)
+                self.assertNotIn("private", result.stderr)
+                if args[0] in ("--start-window", "--start-window=private"):
+                    self.assertNotIn("native options go after NAME", result.stderr)
+        self.assertFalse(self.record.exists(), "an invalid command reached Python or a native CLI")
+        self.assertEqual(snapshot(self.home), before)
+
+    @unittest.skipUnless(shutil.which("locale"), "locale not installed")
+    def test_start_window_requires_ascii_names_even_with_nocasematch_in_utf8(self):
+        locales = self.run_tool(["locale", "-a"], {"LC_ALL": "C"}).stdout.splitlines()
+        utf8 = next((name for name in locales if name.lower().replace("-", "") in ("c.utf8", "en_us.utf8", "utf8")), None)
+        if not utf8:
+            self.skipTest("no C or English UTF-8 locale")
+        write(self.fakes / "python3", "#!/bin/sh\nexit 97\n", 0o700)
+        for account in ("\u212a", "\u0130"):  # Kelvin sign and dotted I can match ASCII k and i.
+            with self.subTest(account=ascii(account), locale=utf8):
+                result = self.run_tool([self.kit / "bin/codex-as", "--start-window", account],
+                                       {"BASHOPTS": "nocasematch", "LC_ALL": utf8})
+                self.assertEqual((result.returncode, result.stdout, result.stderr),
+                                 (2, "", INVALID.format(tool="codex-as")))
 
     def test_without_python3_help_works_and_launches_fail_once(self):
         tools = self.base / "no python"
@@ -1553,14 +1604,14 @@ class Launchers(unittest.TestCase):
         write(state / "claude-work.json", json.dumps({"label": "Work: billing"}))
         before = snapshot(linked)
         flags = ["--reserve-5h", "--reserve-weekly"]
-        codex_options = ["--help", "--version", "--list", "--info", "--labels", "--show-config", *flags]
+        codex_options = ["--help", "--version", "--list", "--info", "--labels", "--show-config", "--start-window", *flags]
         claude_options = ["--help", "--version", "--list", "--info", "--labels", "--label", "--show-config",
                           *flags]
         bash = [
             ("codex-as", ["-"], codex_options), ("codex-as", ["--l"], ["--list", "--labels"]),
             ("claude-as", ["-"], claude_options), ("claude-as", ["--la"], ["--labels", "--label"]),
             ("codex-as", [""], ["A"]), ("claude-as", [""], ["work"]),
-            *(("codex-as", [option, ""], ["A"]) for option in ("--info", "-i", "--account-info")),
+            *(("codex-as", [option, ""], ["A"]) for option in ("--info", "-i", "--account-info", "--start-window")),
             *(("claude-as", [option, ""], ["work"]) for option in ("--info", "-i", "--account-info", "--label", "--set-label")),
             # After an own option and its arguments nothing is native: nothing to offer.
             ("codex-as", ["--info", "A", ""], []), ("codex-as", ["--list", ""], []), ("codex-as", ["-x", ""], []),
@@ -1579,7 +1630,7 @@ class Launchers(unittest.TestCase):
             codex = ["[codex-as options]", "--help:show this help", "--version:show the kit version",
                      "--list:list the account names", "--info:show the last-seen details of an account",
                      "--labels:list the accounts with their emails", "--show-config:show the configuration in effect",
-                     *flags]
+                     "--start-window:start a usage window if due (consumes quota)", *flags]
             claude = ["[claude-as options]", "--help:show this help", "--version:show the kit version",
                       "--list:list the account names", "--info:show the last-seen details of an account",
                       "--labels:list the accounts with their labels", "--label:set or clear the label of an account",
@@ -1588,7 +1639,7 @@ class Launchers(unittest.TestCase):
                 ("codex-as", ["-"], 0, codex), ("claude-as", ["--"], 0, claude),
                 ("codex-as", [""], 0, ["[Codex accounts]", "A:alice@example.com"]),
                 *(("codex-as", [option, ""], 0, ["[Codex accounts]", "A:alice@example.com"])
-                  for option in ("--info", "-i", "--account-info")),
+                  for option in ("--info", "-i", "--account-info", "--start-window")),
                 *(("claude-as", [option, ""], 0, ["[Claude accounts]", "work:Work: billing"])
                   for option in ("--info", "-i", "--account-info", "--label", "--set-label")),
                 ("codex-as", ["--info", "A", ""], 1, []), ("codex-as", ["--labels", ""], 1, []),

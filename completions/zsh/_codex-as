@@ -35,6 +35,7 @@ if ((i == CURRENT)) && [[ $words[CURRENT] == -* ]]; then
             '--info:show the last-seen details of an account'
             '--labels:list the accounts with their emails'
             '--show-config:show the configuration in effect'
+            '--start-window:start a usage window if due (consumes quota)'
         )
     fi
     ((${flags[(Ie)--reserve-5h]})) && suggestions+=('--reserve-5h:keep this percentage of the 5-hour limit')
@@ -43,7 +44,7 @@ if ((i == CURRENT)) && [[ $words[CURRENT] == -* ]]; then
     _describe -t options 'codex-as options' suggestions
     return
 fi
-if ((i == CURRENT)) || { ((i == 2 && CURRENT == 3)) && [[ $words[2] == (--info|-i|--account-info) ]]; }; then
+if ((i == CURRENT)) || { ((i == 2 && CURRENT == 3)) && [[ $words[2] == (--info|-i|--account-info|--start-window) ]]; }; then
     # Metadata only: codex-as --account-labels never starts native Codex, reads
     # a credential, logs in or reads quota. NAME<TAB>LABEL lines become
     # NAME:LABEL descriptions. The 0.6 spelling keeps a rollback completing.
@@ -51,6 +52,12 @@ if ((i == CURRENT)) || { ((i == 2 && CURRENT == 3)) && [[ $words[2] == (--info|-
     names=("${(@)names:#}")
     names=("${(@)names/$'\t'/:}")
     ((${#names})) && _describe -t accounts 'Codex accounts' names
+    return
+fi
+if ((i == 2 && CURRENT == 4)) && [[ $words[2] == --start-window ]]; then
+    [[ -n $words[3] && $words[3] != -* && $words[3] != *[!a-zA-Z0-9_-]* ]] || return 1
+    suggestions=('--dry-run:preview offline without using quota')
+    _describe -t options 'codex-as options' suggestions
     return
 fi
 # After an own option and its arguments, or a dash word in place of NAME,
