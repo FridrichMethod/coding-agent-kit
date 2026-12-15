@@ -1024,6 +1024,7 @@ class Launchers(unittest.TestCase):
                 for gone in ("--enroll-native", "native-login", "protected", "F12", "gate"):
                     self.assertNotIn(gone, result.stdout)
                 if tool == "codex-as":
+                    self.assertRegex(result.stdout, r"--window-plan .*JSON.*offline")
                     self.assertIn("--start-window NAME [--dry-run]", result.stdout)
                     self.assertIn("weekly or 5-hour", result.stdout)
                     self.assertIn("one tiny request", result.stdout)
@@ -1040,6 +1041,7 @@ class Launchers(unittest.TestCase):
                     self.assertIn("Refuses login (not login status), logout, app-server --startup-sign-out, agents,",
                                   result.stdout)
                 else:
+                    self.assertNotIn("--window-plan", result.stdout)
                     self.assertNotIn("--start-window", result.stdout)
                     self.assertIn("and Claude Code 2.1.296 or newer with reserves; no upper limit.", result.stdout)
                     self.assertIn("With a reserve on, forms the hooks cannot cover are refused (-p, redirected output, "
@@ -1056,9 +1058,10 @@ class Launchers(unittest.TestCase):
                                  (0, f"Details and manual repair: {URL}", ""))
         self.assertIn("Concurrent accounts", self.run_tool([self.kit / "bin/codex-as", "--help"]).stdout)
 
-    def test_start_window_forwards_only_its_exact_forms_and_leaves_native_words_alone(self):
+    def test_window_options_forward_exact_forms_and_leave_native_words_alone(self):
         write(self.fakes / "python3", "#!/bin/sh\nprintf '%s\\n' \"$@\"\n", 0o700)
-        for args in (["--start-window", "A"], ["--start-window", "_work-2", "--dry-run"],
+        for args in (["--window-plan"], ["A", "--window-plan"], ["A", "exec", "--window-plan=value"],
+                     ["--start-window", "A"], ["--start-window", "_work-2", "--dry-run"],
                      ["A", "--start-window", "B", "--dry-run"], ["A", "exec", "--start-window is native"]):
             with self.subTest(args=args):
                 result = self.run_tool([self.kit / "bin/codex-as", *args])
@@ -1066,10 +1069,13 @@ class Launchers(unittest.TestCase):
                 self.assertEqual(result.stdout.splitlines(), ["-I", "-B", "-S", str(self.kit / "lib/codex-as/launch.py"),
                                                              *args])
 
-    def test_start_window_rejects_malformed_commands_before_python(self):
+    def test_window_options_reject_malformed_commands_before_python(self):
         write(self.fakes / "python3", '#!/bin/sh\necho called >>"$FAKE_RECORD"\nexit 97\n', 0o700)
         before = snapshot(self.home)
-        for args in (["--start-window=private"], ["--start-windo", "A"], ["--start-window"], ["--start-window", ""],
+        for args in (["--window-plan=private"], ["--window-plan="], ["--window-pla"], ["--Window-Plan"],
+                     ["--window-plan", "private"], ["--window-plan", ""], ["--window-plan", "--dry-run"],
+                     ["--window-plan", "--start-window", "A"], ["--window-plan", "--reserve-weekly", "off"],
+                     ["--start-window=private"], ["--start-windo", "A"], ["--start-window"], ["--start-window", ""],
                      ["--Start-Window", "A"], ["--start-window", "A", "--DRY-RUN"],
                      ["--start-window", "-A"], ["--start-window", "A/B"], ["--start-window", "A B", "--dry-run"],
                      ["--start-window", "--dry-run", "A"], ["--start-window", "A", "--dry-run=private"],
@@ -1081,6 +1087,8 @@ class Launchers(unittest.TestCase):
                 self.assertEqual((result.returncode, result.stdout), (2, ""), result.stderr)
                 self.assertTrue(result.stderr.startswith("codex-as: "), result.stderr)
                 self.assertNotIn("private", result.stderr)
+                if args[0].split("=")[0] == "--window-plan":
+                    self.assertEqual(result.stderr, INVALID.format(tool="codex-as"))
                 if args[0] in ("--start-window", "--start-window=private"):
                     self.assertNotIn("native options go after NAME", result.stderr)
         self.assertFalse(self.record.exists(), "an invalid command reached Python or a native CLI")
@@ -1604,7 +1612,8 @@ class Launchers(unittest.TestCase):
         write(state / "claude-work.json", json.dumps({"label": "Work: billing"}))
         before = snapshot(linked)
         flags = ["--reserve-5h", "--reserve-weekly"]
-        codex_options = ["--help", "--version", "--list", "--info", "--labels", "--show-config", "--start-window", *flags]
+        codex_options = ["--help", "--version", "--list", "--info", "--labels", "--show-config", "--window-plan",
+                         "--start-window", *flags]
         claude_options = ["--help", "--version", "--list", "--info", "--labels", "--label", "--show-config",
                           *flags]
         bash = [
@@ -1630,6 +1639,7 @@ class Launchers(unittest.TestCase):
             codex = ["[codex-as options]", "--help:show this help", "--version:show the kit version",
                      "--list:list the account names", "--info:show the last-seen details of an account",
                      "--labels:list the accounts with their emails", "--show-config:show the configuration in effect",
+                     "--window-plan:show window start times as JSON offline",
                      "--start-window:start a usage window if due (consumes quota)", *flags]
             claude = ["[claude-as options]", "--help:show this help", "--version:show the kit version",
                       "--list:list the account names", "--info:show the last-seen details of an account",

@@ -122,6 +122,7 @@ if [ "$#" -eq 0 ] || [ "$1" = --help ] || [ "$1" = -h ]; then
         'Own options, only as the first argument (codex options go after NAME):' \
         '  -l, --list: the account names; --labels: NAME<TAB>email lines for completion;' \
         '  -i, --info NAME: last-seen email, plan and usage of a run of NAME (offline, no credential read);' \
+        '  --window-plan prints window states and next start times for configured accounts as JSON offline.' \
         '  --start-window NAME [--dry-run] starts a weekly or 5-hour window only when opted in and due.' \
         '    It sends one tiny request that consumes quota. --dry-run previews offline.' \
         '  -h, --help: this help; -V, -v, --version: the kit version (NAME --version prints the Codex version).' \
@@ -143,8 +144,8 @@ fi
 _codex_as_locate || exit 1
 
 # The launcher's own metadata queries: --list (-l, --list-accounts), --labels
-# (--account-labels) and --show-config alone, and --info (-i, --account-info)
-# NAME. These and --start-window count only as the first argument, by
+# (--account-labels), --show-config and --window-plan alone, and --info (-i,
+# --account-info) NAME. These and --start-window count only as the first argument, by
 # exact match; no account name starts with -, so a kit option never meets a
 # native one, which goes after NAME. Any other plain dash word there gets
 # that hint, which echoes only the part before the first = (a value, maybe a
@@ -159,6 +160,12 @@ case $_codex_as_name in
         ;;
     --info | -i | --account-info)
         [ "$#" -ne 2 ] || _codex_as_name=$2
+        ;;
+    --window-plan | --window-plan=*)
+        # Bash may inherit nocasematch. Only the exact standalone query is valid.
+        if [ "$1" = --window-plan ] && [ "$#" -eq 1 ]; then
+            _codex_as_name=query
+        fi
         ;;
     --start-window | --start-window=*)
         # The case pattern can inherit nocasematch. Require exact spelling before a request can use quota.
