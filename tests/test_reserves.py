@@ -34,8 +34,8 @@ SPEC_RESERVES = ('[usage_reserve]\nfive_hour = 20\nweekly = 30\n'
                  '[usage_reserve.claude_accounts.borrowed]\nweekly = 40\n')
 
 
-def layers(text):
-    """config.UsageReserve from a configuration file in a temporary HOME."""
+def load_config(text):
+    """Load a configuration file in a temporary HOME."""
     with tempfile.TemporaryDirectory(prefix="kit-reserve-test-") as top:
         home = Path(top).resolve()
         file = home / ".config/coding-agent-kit/config.toml"
@@ -45,8 +45,11 @@ def layers(text):
         file.write_text(text)
         file.chmod(0o600)
         with patch.dict(os.environ, {"HOME": str(home), "PATH": os.environ.get("PATH", "/usr/bin:/bin")}, clear=True):
-            loaded = config.load()
-    return loaded.usage_reserve
+            return config.load()
+
+
+def layers(text):
+    return load_config(text).usage_reserve
 
 
 def policy(five=None, weekly=None, tool="codex-as", account="borrowed"):
@@ -107,6 +110,68 @@ class Flags(unittest.TestCase):
             with self.subTest(args=args), self.assertRaises(reserve.ReserveError) as caught:
                 reserve.split_flags(list(args))
             self.assertEqual(str(caught.exception), message)
+
+
+class WindowStart(unittest.TestCase):
+    def test_only_explicit_true_enables_a_window_for_that_account(self):
+        loaded = load_config('[window_start.both]\nweekly = true\nfive_hour = true\n'
+                             '[window_start.Lab_1-x]\nweekly = true\nfive_hour = false\n'
+                             '[window_start.short]\nfive_hour = true\n'
+                             '[window_start.disabled]\nweekly = false\nfive_hour = false\n'
+                             '[window_start.empty]\n')
+        self.assertEqual(loaded.warnings, ())
+        self.assertEqual(loaded.start_windows("both"), ("five_hour", "weekly"))
+        self.assertEqual(loaded.start_windows("Lab_1-x"), ("weekly",))
+        self.assertEqual(loaded.start_windows("short"), ("five_hour",))
+        for name in ("disabled", "empty", "lab_1-x", "other"):
+            self.assertEqual(loaded.start_windows(name), (), name)
+        self.assertEqual(load_config("").start_windows("both"), ())
+        self.assertIsInstance(hash(loaded), int)
+
+    def test_window_start_leaves_reserves_and_show_config_unchanged(self):
+        loaded = load_config(SPEC_RESERVES + '[window_start.borrowed]\nweekly = true\n')
+        self.assertEqual(loaded.warnings, ())
+        self.assertEqual(loaded.usage_reserve, layers(SPEC_RESERVES))
+        self.assertEqual(load_config(SPEC_RESERVES).start_windows("borrowed"), ())
+        with patch.dict(os.environ, {"PATH": str(loaded.home)}, clear=True):
+            for tool in ("codex", "claude"):
+                lines = [f"config = {loaded.file} (found)", f"{tool} = {tool} (not found on PATH)"]
+                if tool == "codex":
+                    lines.append(f"codex_home = {loaded.home / '.codex'}")
+                lines.append(f"secrets_dir = {loaded.home / '.secrets'}")
+                self.assertEqual(loaded.show(f"{tool}-as"), "\n".join(lines))
+
+    def assert_config_error(self, text, reason):
+        with self.assertRaises(config.ConfigError) as caught:
+            load_config(text)
+        self.assertTrue(str(caught.exception).endswith(f": {reason}"), caught.exception)
+
+    def test_window_values_must_be_toml_booleans(self):
+        for key in ("weekly", "five_hour"):
+            for value in ("1", "0", "1.0", '"true"', '"off"', "[]", "{}"):
+                with self.subTest(key=key, value=value):
+                    self.assert_config_error(f"[window_start.lab]\n{key} = {value}\n",
+                                             f"window_start.lab.{key}: must be a boolean.")
+
+    def test_only_tables_with_valid_account_names_are_accepted(self):
+        cases = {
+            "window_start = true": "window_start: must be a table.",
+            "[[window_start.lab]]": "window_start.lab: must be a table.",
+            "[window_start]\nweekly = true": "window_start.weekly: must be a table.",
+            '[window_start."-x"]': f"window_start: {config.ACCOUNT_NAME}",
+            '[window_start."a.b"]': f"window_start: {config.ACCOUNT_NAME}",
+        }
+        for text, reason in cases.items():
+            with self.subTest(text=text):
+                self.assert_config_error(text, reason)
+
+    def test_unknown_keys_warn_without_enabling_any_extra_windows(self):
+        loaded = load_config('[window_start.z]\n"five hour" = true\ndaily = { weekly = true }\n'
+                             '[window_start.a]\nweek = true\nfive_hour = true\n')
+        self.assertEqual(loaded.warnings, tuple(f"{loaded.file}: unknown key window_start.{key} ignored" for key in (
+            'z."five hour"', "z.daily", "a.week")))
+        self.assertEqual(loaded.start_windows("z"), ())
+        self.assertEqual(loaded.start_windows("a"), ("five_hour",))
 
 
 class Resolution(unittest.TestCase):
