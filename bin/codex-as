@@ -122,6 +122,8 @@ if [ "$#" -eq 0 ] || [ "$1" = --help ] || [ "$1" = -h ]; then
         'Own options, only as the first argument (codex options go after NAME):' \
         '  -l, --list: the account names; --labels: NAME<TAB>email lines for completion;' \
         '  -i, --info NAME: last-seen email, plan and usage of a run of NAME (offline, no credential read);' \
+        '  --start-window NAME [--dry-run] starts a weekly or 5-hour window only when opted in and due.' \
+        '    It sends one tiny request that consumes quota. --dry-run previews offline.' \
         '  -h, --help: this help; -V, -v, --version: the kit version (NAME --version prints the Codex version).' \
         'Usage reserves, only before NAME: --reserve-5h V, --reserve-weekly V (V 0 to 100, or off) keep that' \
         'percentage of the 5-hour or weekly limit unused: Codex hooks refuse new prompts and tool calls at the' \
@@ -142,7 +144,7 @@ _codex_as_locate || exit 1
 
 # The launcher's own metadata queries: --list (-l, --list-accounts), --labels
 # (--account-labels) and --show-config alone, and --info (-i, --account-info)
-# NAME. Like --help and --version they count only as the first argument, by
+# NAME. These and --start-window count only as the first argument, by
 # exact match; no account name starts with -, so a kit option never meets a
 # native one, which goes after NAME. Any other plain dash word there gets
 # that hint, which echoes only the part before the first = (a value, maybe a
@@ -157,6 +159,15 @@ case $_codex_as_name in
         ;;
     --info | -i | --account-info)
         [ "$#" -ne 2 ] || _codex_as_name=$2
+        ;;
+    --start-window | --start-window=*)
+        # The case pattern can inherit nocasematch. Require exact spelling before a request can use quota.
+        if [ "$1" != --start-window ] || [ "$#" -lt 2 ] || [ "$#" -gt 3 ] ||
+            { [ "$#" -eq 3 ] && [ "$3" != --dry-run ]; }; then
+            _codex_as_message 31 2 'codex-as: expected --start-window NAME [--dry-run].'
+            exit 2
+        fi
+        _codex_as_name=$2
         ;;
     --version | -V | -v) ;; # alone above; with arguments an invalid name
     -*[!abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_=.,:/@+-]*) ;;

@@ -32,7 +32,7 @@ TOOLS = ("codex-as", "claude-as")
 FLAGS = ["--reserve-5h", "--reserve-weekly"]
 # What a dash word in argument 1 offers: the own options, then the reserve flags.
 OPTIONS = {
-    "codex-as": ["--help", "--version", "--list", "--info", "--labels", "--show-config", *FLAGS],
+    "codex-as": ["--help", "--version", "--list", "--info", "--labels", "--show-config", "--start-window", *FLAGS],
     "claude-as": ["--help", "--version", "--list", "--info", "--labels", "--label", "--show-config", *FLAGS],
 }
 FLAG_DESCRIPTIONS = {"--reserve-5h": "--reserve-5h:keep this percentage of the 5-hour limit",
@@ -41,6 +41,7 @@ DESCRIBED = {
     "codex-as": ["[options|codex-as options|sorted]", "--help:show this help", "--version:show the kit version",
                  "--list:list the account names", "--info:show the last-seen details of an account",
                  "--labels:list the accounts with their emails", "--show-config:show the configuration in effect",
+                 "--start-window:start a usage window if due (consumes quota)",
                  *FLAG_DESCRIPTIONS.values()],
     "claude-as": ["[options|claude-as options|sorted]", "--help:show this help", "--version:show the kit version",
                   "--list:list the account names", "--info:show the last-seen details of an account",
@@ -237,6 +238,27 @@ class Behaviour:
                     # A dash word is no value: a flag where the value goes would be taken for it.
                     self.assertOffers(tool, [*words, "-"], [])
         self.assertOffline()
+
+    def test_start_window_completes_an_account_then_only_dry_run(self):
+        tool = "codex-as"
+        prelude = NATIVE_STANDINS[self.shell].format("codex")
+        if self.shell == "bash":
+            self.assertOffers(tool, ["--sta"], ["--start-window"])
+            self.assertOffers(tool, ["--start-window", "a"], ["alpha"])
+            accounts, dry_run = ACCOUNTS[tool], ["--dry-run"]
+        else:
+            accounts = DESCRIBED_ACCOUNTS[tool]
+            dry_run = ["[options|codex-as options|sorted]", "--dry-run:preview offline without using quota"]
+        self.assertOffers(tool, ["--start-window", ""], accounts, prelude)
+        for word in ("", "--d"):
+            self.assertOffers(tool, ["--start-window", "A", word], dry_run, prelude)
+        for words in (["--start-window", "A", "--dry-run", ""], ["--start-window", "A", "exec", ""],
+                      ["--start-window", "--dry-run", ""], ["--start-window", "A/B", ""],
+                      ["--reserve-weekly", "off", "--start-window", ""], ["--start-window=A", ""]):
+            with self.subTest(words=words):
+                self.assertOffers(tool, words, [], prelude)
+        self.assertOffers("claude-as", ["--start-window", ""], [])
+        self.assertOffline(listed=True)
 
     def test_account_names_and_the_other_flag_follow_the_flags(self):
         for tool in TOOLS:
@@ -484,7 +506,7 @@ class RealZshCompletion(Installed, unittest.TestCase):
             self.skipTest("zsh has no zpty module")
         driver = write(self.base / "driver.zsh", ZPTY_DRIVER)
         lines = ["codex-as --reserve-5h ", "codex-as --reserve-weekly 40 --reserve-5h 10 ", "claude-as --reserve-5h off ",
-                 "claude-as --", "codex-as --reserve-5h 10 --"]
+                 "claude-as --", "codex-as --reserve-5h 10 --", "codex-as --start-window ", "codex-as --start-window A --d"]
         result = run(["zsh", "-f", driver, self.zsh_site, *lines],
                      self.env | {"TERM": "dumb", "PS1": "READY> "}, self.base, timeout=60)
         self.assertEqual((result.returncode, result.stderr), (0, ""), result.stdout)
@@ -503,11 +525,14 @@ class RealZshCompletion(Installed, unittest.TestCase):
             "codex-as --reserve-weekly 40 --reserve-5h 10 ": ACCOUNTS["codex-as"],
             "claude-as --reserve-5h off ": ACCOUNTS["claude-as"],
             "claude-as --": sorted(OPTIONS["claude-as"]),
+            "codex-as --start-window ": ACCOUNTS["codex-as"],
+            "codex-as --start-window A --d": [],
             # One flag left: completed in place, without a listing.
             "codex-as --reserve-5h 10 --": [],
         })
         self.assertTrue(echoes["codex-as --reserve-5h 10 --"].startswith("codex-as --reserve-5h 10 --reserve-weekly "),
                         echoes)
+        self.assertTrue(echoes["codex-as --start-window A --d"].startswith("codex-as --start-window A --dry-run "), echoes)
         self.assertOffline(listed=True)
 
 
