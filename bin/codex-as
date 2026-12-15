@@ -167,6 +167,8 @@ case $_codex_as_name in
             _codex_as_message 31 2 'codex-as: expected --start-window NAME [--dry-run].'
             exit 2
         fi
+        # Keep the account check below ASCII-only even when a UTF-8 locale folds other letters to ASCII.
+        shopt -u nocasematch
         _codex_as_name=$2
         ;;
     --version | -V | -v) ;; # alone above; with arguments an invalid name

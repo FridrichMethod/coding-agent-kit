@@ -1086,6 +1086,20 @@ class Launchers(unittest.TestCase):
         self.assertFalse(self.record.exists(), "an invalid command reached Python or a native CLI")
         self.assertEqual(snapshot(self.home), before)
 
+    @unittest.skipUnless(shutil.which("locale"), "locale not installed")
+    def test_start_window_requires_ascii_names_even_with_nocasematch_in_utf8(self):
+        locales = self.run_tool(["locale", "-a"], {"LC_ALL": "C"}).stdout.splitlines()
+        utf8 = next((name for name in locales if name.lower().replace("-", "") in ("c.utf8", "en_us.utf8", "utf8")), None)
+        if not utf8:
+            self.skipTest("no C or English UTF-8 locale")
+        write(self.fakes / "python3", "#!/bin/sh\nexit 97\n", 0o700)
+        for account in ("\u212a", "\u0130"):  # Kelvin sign and dotted I can match ASCII k and i.
+            with self.subTest(account=ascii(account), locale=utf8):
+                result = self.run_tool([self.kit / "bin/codex-as", "--start-window", account],
+                                       {"BASHOPTS": "nocasematch", "LC_ALL": utf8})
+                self.assertEqual((result.returncode, result.stdout, result.stderr),
+                                 (2, "", INVALID.format(tool="codex-as")))
+
     def test_without_python3_help_works_and_launches_fail_once(self):
         tools = self.base / "no python"
         tools.mkdir()
