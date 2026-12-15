@@ -22,9 +22,11 @@ accepts no native arguments or reserve overrides.
 The source is the guard's private `codex-usage-NAME.json` for the ChatGPT
 user and workspace, which includes readings from guarded sessions that
 are still open. The command identifies five-hour and weekly windows by
-duration (300 and 10080 minutes) in either slot. It uses their observed
-reset timestamps. The offline `--info` cache can include sessions without
-hooks and cannot authorize a request.
+duration (300 and 10080 minutes) in either slot. A window without a reset
+timestamp cannot trigger a request. Its usage still counts toward its
+reserve. A 100% reserve on either reported window always blocks the
+request. The offline `--info` cache can include sessions without hooks and
+cannot authorize a request.
 
 Just before launch the kit checks the login and stored reading again.
 It records the attempted reset times by login in `guard/codex-window-TAG.json`,
@@ -55,10 +57,10 @@ command has a 120-second timeout. A cancellation during the version check
 stops the run even if a wrapper reports a successful version afterward.
 
 Confirmation requires a successful guarded run and a fresh reading from
-that launch's own turn for the original login. Every due window must
-have a new future reset, with a corresponding reading in the guard's
-state. A successful process exit alone cannot establish this, since
-the native command can exit 0 even when the guard refused the prompt.
+that launch's own turn for the original login. For each due window, the
+reply and the guard's stored reading must both show a new future reset
+and agree within 120 seconds. The native command can exit 0 even when
+the guard refused the prompt.
 
 ## Daemon takeover
 

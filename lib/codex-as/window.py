@@ -168,7 +168,11 @@ class Start:
         if resets.keys().isdisjoint(self.enabled):
             return None, {}, f"no guarded reset for {self.labels(self.enabled)}. Run codex-as {self.account} first."
         reserves = self.policy.enabled()
-        if any(reserves.get(name) == 100 for name in resets):
+        # A missing reset cannot trigger a start, but its usage still counts as current.
+        readings = [self.reserve.Reading(MINUTES[slot["window_minutes"]], slot["used_percent"], slot.get("resets_at"))
+                    for slot in (sample.get("primary"), sample.get("secondary"))
+                    if slot and slot.get("window_minutes") in MINUTES]
+        if any(reserves.get(reading.window) == 100 for reading in readings):
             return None, {}, "a 100% reserve prevents an unattended request"
         prior = attempts(self.metadata, self.directory, self.owner)
         trigger, due = next_start(self.enabled, resets, prior, now)
@@ -177,9 +181,6 @@ class Start:
         if not due:
             return trigger, {}, f"{self.labels(self.enabled)} enabled. Next target at {self.reserve.timestamp(trigger)}."
         # A different window can still be at its reserve. Wait without using up this attempt.
-        readings = (self.reserve.Reading(MINUTES[slot["window_minutes"]], slot["used_percent"], slot["resets_at"])
-                    for slot in (sample.get("primary"), sample.get("secondary"))
-                    if slot and slot.get("window_minutes") in MINUTES and slot.get("resets_at"))
         if not self.reserve.decide(reserves, readings, now).allow:
             return None, {}, "waiting for the other window's reserve to clear"
         return trigger, due, f"{self.labels(due)} due. One request would use quota."
@@ -217,7 +218,10 @@ class Start:
         resets = read_resets(snapshot, now)
         if tag != self.owner or not confirmed(self.due, resets, now):
             return False
-        if not confirmed(self.due, read_resets(self.snapshot(), now), now):
+        stored = read_resets(self.snapshot(), now)
+        if not confirmed(self.due, stored, now):
+            return False
+        if any(abs(stored[name] - resets[name]) > usage.TOLERANCE for name in self.due):
             return False
         times = ", ".join(f"{self.reserve.LABELS[name]} reset at {self.reserve.timestamp(resets[name])}" for name in self.due)
         print(f"codex-as: {self.account}: confirmed {times}")
