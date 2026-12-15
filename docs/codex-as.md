@@ -89,7 +89,7 @@ decide whether to invoke `--start-window NAME`.
 | --- | --- |
 | `waiting` | Earliest future target for this account. |
 | `due` | The target has passed. The guarded launcher verifies eligibility again. |
-| `blocked` | Next useful check after the limiting reserves clear, or `null` for an unknown release or 100% reserve. |
+| `blocked` | Next useful check after the limiting reserves clear, or `null` if their release is unknown, a reserve is 100%, or all remaining targets will be stale by then. |
 | `idle` | `null`. No actionable reading, including stale and previously attempted resets. |
 | `unavailable` | `null`. The name is configured but is missing from the enrollment list. |
 | `error` | `null`. The account could not be planned safely. Check its policy and private state. |
@@ -108,7 +108,7 @@ can then create an empty 0600 `pending` file inside it. The marker covers
 all accounts and is a request to recalculate. Other guard files are private
 implementation details.
 
-The kit signals a new or lost timed reading, a different owner or set of
+The kit signals a new, lost or recovered timed reading, a different owner or set of
 supported windows, a change in reset availability or a shift of more than
 five seconds between saved readings, and a decrease in usage that could
 release a reserve. A routine increase in usage with unchanged timing
