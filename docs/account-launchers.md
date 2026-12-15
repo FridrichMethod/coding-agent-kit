@@ -41,7 +41,14 @@ Each launcher has a few options of its own. They count only as the first argumen
 | `--show-config` | | the configuration in effect ([configuration](configuration.md)) |
 | `claude-as --label NAME [LABEL]` | `claude-as --set-label NAME [LABEL]` | sets a Claude label, asks for it, or clears it with an empty one |
 
-The aliases are accepted too; the help lists only the primary spellings. `-h` and `--help` ignore any later arguments; any other own option with arguments beyond its own is an invalid account name. Any other dash word in the first argument is refused with a hint and the exit status of an invalid account name (2 for `codex-as`, 1 for `claude-as`), and nothing starts or is written. The hint echoes only the part before the first `=`, since a value or a secret may follow it; a word with characters other than ASCII letters, digits and `_=.,:/@+-`, or whose part before `=` holds `sk-` in any case or names an own option, gets the plain invalid-name message instead, so it is never echoed:
+The help lists only the primary spellings. `-h` and `--help` ignore later
+arguments. If the arguments to `--start-window` do not match the form
+above, `codex-as` prints
+`codex-as: expected --start-window NAME [--dry-run].` and exits 2.
+An invalid `NAME` in an otherwise valid command gets the usual invalid
+account name error, as do extra arguments to the other options in the table.
+
+Any other dash word in the first argument is refused with a hint and the exit status of an invalid account name (2 for `codex-as`, 1 for `claude-as`), and nothing starts or is written. The hint echoes only the part before the first `=`, since a value or a secret may follow it; a word with characters other than ASCII letters, digits and `_=.,:/@+-`, or whose part before `=` holds `sk-` in any case or names an own option, gets the plain invalid-name message instead, so it is never echoed:
 
 ```text
 $ codex-as -c model=o3
@@ -87,8 +94,9 @@ settings. The server decides the new reset time. The command cannot
 guarantee a fixed weekday,
 buy a reset or redeem one.
 
-1. Choose **one host** for each account. Use an existing ChatGPT login and
-   [configure the windows](configuration.md#codex-window-starts) you want.
+1. For each existing ChatGPT login and workspace, choose **one account name
+   on one host**. [Enable either or both windows](configuration.md#codex-window-starts)
+   under that name.
    Both start options default to off. Here is a weekly-only example for
    `work` with a 10% reserve on each limit. If you already have reserves,
    keep them and add just the `window_start.work` table.
@@ -113,7 +121,8 @@ buy a reset or redeem one.
 4. Have your scheduler invoke `codex-as --start-window work` once per minute
    on that host. Run as the same user, with the same home, configuration and
    state directories, and with `codex-as`, `codex` and Python 3.11+ on
-   `PATH`. Use a separate invocation for each opted-in account. The kit
+   `PATH`. Schedule only the chosen name. Splitting the two windows across
+   aliases can send two prompts even when both reset at once. The kit
    installs no scheduled job and starts no background service.
 
 The command normally exits immediately. Within a minute of its target

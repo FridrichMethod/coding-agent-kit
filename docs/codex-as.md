@@ -32,12 +32,18 @@ Just before launch the kit checks the login and stored reading again.
 It records the attempted reset times by login in `guard/codex-window-TAG.json`,
 where `TAG` is the same user and workspace hash as in the guard's notes.
 A short lock on a stable sibling `.lock` file serializes the read and
-atomic replacement of the JSON file. This prevents two concurrent checks
-using the same state directory from spending quota on the same observed
-reset, even under two names for one login. A reset within 120 seconds of
-the previous attempt counts as the same one. Separate hosts with separate
-state cannot coordinate. Another client can use the account without
-updating this host's readings, so an extra request is still possible.
+atomic replacement of the JSON file. Across aliases in the same state
+directory, the kit allows one attempt per login, workspace, window length
+and reset time. For that window, a reset within 120 seconds of the recorded
+reset counts as the same one.
+
+The guard stores usage readings separately for each name. A weekly-only
+alias and a five-hour-only alias can each send a prompt even when both
+windows reset at once. For each ChatGPT login and workspace, schedule only
+one account name on one host. You can enable both windows under that name.
+Hosts with separate state cannot coordinate. Another client can use the
+account without updating this host's readings, so an extra request is
+still possible.
 
 An unattended check exits 1 if an account or setup lock is busy before
 launch. No attempt has been recorded yet, so a later invocation can try
