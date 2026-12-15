@@ -1931,6 +1931,52 @@ class Remember(unittest.TestCase):
     def stored(self):
         return json.loads((self.config.state_dir / "accounts/codex-A.json").read_text())
 
+    def test_window_events_rearm_the_planner_after_an_invalid_reading(self):
+        window = load("kit_window_for_events", "lib/codex-as/window.py")
+        config = self.config
+        config.window_start = (("A", ("five_hour",)),)
+        config.start_windows = dict(config.window_start).__getitem__
+        config.usage_reserve = self.launch.settings.usage_reserve("config", {"five_hour": 10}, [])
+        guard = accounts.directory(config, create=True, name="guard")
+        path, pending = guard / "codex-usage-A.json", guard / "window-events/pending"
+        pending.parent.mkdir()
+        reset = NOW + 18010
+
+        def check(seconds, used, state, notify, secondary=None):
+            now = NOW + seconds
+            snapshot = reading(now, used, 300, reset, secondary)
+            self.assertTrue(usage.keep(accounts, path, TAG, snapshot, now, REL_A, "launch"))
+            self.assertEqual(accounts.read(path)["usage"], snapshot)
+            self.assertEqual(pending.exists(), notify)
+            pending.unlink(missing_ok=True)
+            with patch.object(time, "time", return_value=now):
+                plan = window.plan_accounts(config, ["A"], accounts, self.launch.reserve)
+            self.assertEqual(plan["accounts"]["A"], {"state": state, "next_at": reset + 15 if state == "waiting" else None})
+
+        check(0, 20, "error", True)  # reset beyond the five-hour window plus clock slack
+        check(20, 21, "waiting", True)  # the same reset is plausible at the new observation time
+        check(21, 22, "waiting", False)
+        check(22, 23, "error", True, slot(23, 300, reset))  # duplicate length
+        check(23, 24, "waiting", True)
+
+    def test_enrollment_snapshot_skips_unrelated_names_and_vanished_credentials(self):
+        root = self.config.secrets_dir
+        root.mkdir()
+        temporary, leaving = root / ".credentials.tmp", root / "codex-leaving.json"
+        for path in (temporary, leaving, root / "codex-A.json"):
+            path.touch()
+        lstat = Path.lstat
+
+        def race(path):
+            self.assertNotEqual(path, temporary)
+            if path == leaving:
+                path.unlink()
+            return lstat(path)
+
+        with patch.object(Path, "lstat", race):
+            self.assertEqual(self.launch.guard.accounts(root), ["A"])
+        self.assertFalse(leaving.exists())
+
     def test_window_events_after_a_run_require_a_witnessed_general_family_reading(self):
         guard = accounts.directory(self.config, create=True, name="guard")
         events = guard / "window-events"

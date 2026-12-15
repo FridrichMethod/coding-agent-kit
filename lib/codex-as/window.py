@@ -14,34 +14,17 @@ spec = importlib.util.spec_from_file_location("codex_as_window_usage",
 usage = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(usage)
 
-MINUTES = {300: "five_hour", 10080: "weekly"}
-SECONDS = {name: minutes * 60 for minutes, name in MINUTES.items()}
+SECONDS = {name: minutes * 60 for minutes, name in usage.WINDOW_NAMES.items()}
 DELAY = 15
+
+
+def _resets(windows):
+    return {name: slot["resets_at"] for name, slot in windows.items() if slot["resets_at"] is not None}
 
 
 def read_resets(snapshot, now):
     """Observed resets by length, after the caller has checked the snapshot's owner."""
-    if snapshot is None or snapshot == {}:
-        return {}
-    seen = snapshot.get("seen_at") if isinstance(snapshot, dict) else None
-    if type(seen) is not int or not 0 < seen < usage.LAST or seen > now + usage.SLACK:
-        raise ValueError("invalid Codex usage timestamp")
-    resets = {}
-    for key in ("primary", "secondary"):
-        try:
-            slot = usage.window(snapshot.get(key))
-        except ValueError:
-            raise ValueError("invalid Codex usage window") from None
-        if not slot or slot["window_minutes"] not in MINUTES:
-            continue
-        name = MINUTES[slot["window_minutes"]]
-        reset = slot["resets_at"]
-        if name in resets:
-            raise ValueError("duplicate Codex usage window")
-        if reset is not None and not seen <= reset <= seen + SECONDS[name] + usage.SLACK:
-            raise ValueError("implausible Codex reset time")
-        resets[name] = reset
-    return {name: reset for name, reset in resets.items() if reset is not None}
+    return _resets(usage.planning_windows(snapshot, now))
 
 
 def _new(name, reset, attempted):
@@ -200,8 +183,8 @@ class Start:
             return Plan("idle", "disabled")
         if self.policy.off:
             raise ValueError(f"{self.account}: configure a usage reserve before starting a window.")
-        sample = self.snapshot()
-        resets = read_resets(sample, now)
+        windows = usage.planning_windows(self.snapshot(), now)
+        resets = _resets(windows)
         if resets.keys().isdisjoint(self.enabled):
             return Plan("idle", f"no guarded reset for {self.labels(self.enabled)}. Run codex-as {self.account} first.")
         prior = attempts(self.metadata, self.directory, self.owner)
@@ -210,9 +193,8 @@ class Start:
             return Plan("idle", "already attempted or stale. Use a normal guarded session for a fresh reading.")
         reserves = self.policy.enabled()
         # A missing reset cannot trigger a start, but its usage still counts as current.
-        readings = [self.reserve.Reading(MINUTES[slot["window_minutes"]], slot["used_percent"], slot.get("resets_at"))
-                    for slot in (sample.get("primary"), sample.get("secondary"))
-                    if slot and slot.get("window_minutes") in MINUTES]
+        readings = [self.reserve.Reading(name, slot["used_percent"], slot["resets_at"])
+                    for name, slot in windows.items()]
         if any(reserves.get(reading.window) == 100 for reading in readings):
             return Plan("blocked", "a 100% reserve prevents an unattended request")
         # A scheduler needs to know about blockers even before the trigger. A manual start can

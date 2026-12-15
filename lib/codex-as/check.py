@@ -497,8 +497,13 @@ def accounts(root):
     names = []
     for path in root.iterdir():
         match = re.fullmatch(r"codex-([A-Za-z0-9_-]+)\.json", path.name)
-        info = path.lstat()
-        if (match and stat.S_ISREG(info.st_mode) and info.st_uid == os.getuid()
+        if not match:
+            continue
+        try:
+            info = path.lstat()
+        except FileNotFoundError:
+            continue  # the entry disappeared after the directory was read
+        if (stat.S_ISREG(info.st_mode) and info.st_uid == os.getuid()
                 and info.st_nlink == 1 and stat.S_IMODE(info.st_mode) == 0o600):
             names.append(match[1])
     return sorted(names)
