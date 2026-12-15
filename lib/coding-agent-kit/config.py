@@ -18,8 +18,10 @@ Public API (load this file by path; it is never on sys.path):
                      is absolute, else $HOME/.local/state/coding-agent-kit; the
                      launchers keep the account metadata cache under it. Not a key.
         usage_reserve  UsageReserve: the [usage_reserve] tables; empty without them
+        window_start  sorted (NAME, enabled windows) pairs from [window_start.NAME]
         warnings     tuple of "<file>: unknown key <key> ignored", one per unknown key;
                      a nested key is dotted (usage_reserve.five_hours)
+        start_windows(name) -> tuple: enabled Codex windows in five_hour, weekly order
         expand(path) -> Path: Path(path).expanduser() with this run's HOME
         which(key) -> str | None: shutil.which() of the "codex" or "claude" value
         show(tool) -> str: the --show-config lines for "codex-as" or "claude-as"
@@ -110,6 +112,10 @@ class Config:
     state_dir: Path
     warnings: tuple = ()
     usage_reserve: UsageReserve = UsageReserve()
+    window_start: tuple = ()
+
+    def start_windows(self, name):
+        return dict(self.window_start).get(name, ())
 
     def expand(self, path):
         """Path(path).expanduser(), with this run's HOME for ~ and ~/."""
@@ -336,6 +342,21 @@ def usage_reserve(path, item, warnings):
     return UsageReserve(Reserves(**values), **layers)
 
 
+def window_start(path, item, warnings):
+    """[window_start.NAME] opts a Codex account into each window separately."""
+    entries = []
+    for name, entry in accounts(path, item, "window_start"):
+        for key, value in entry.items():
+            where = dotted("window_start", name, key)
+            if key not in WINDOWS:
+                warnings.append(f"{path}: unknown key {where} ignored")
+            elif not isinstance(value, bool):
+                raise ConfigError(f"{path}: {where}: must be a boolean.")
+        enabled = tuple(window for window in WINDOWS if entry.get(window) is True)
+        entries.append((name, enabled))
+    return tuple(sorted(entries))
+
+
 def load():
     private_group.cache_clear()  # one listing of the accounts per run, never one from an earlier load
     value = os.environ.get("HOME", "")
@@ -356,6 +377,8 @@ def load():
     for key, item in data.items():
         if key == "usage_reserve":
             tables[key] = usage_reserve(path, item, warnings)
+        elif key == "window_start":
+            tables[key] = window_start(path, item, warnings)
         elif key not in DEFAULTS:
             warnings.append(f"{path}: unknown key {dotted(key)} ignored")
         elif not isinstance(item, str):
