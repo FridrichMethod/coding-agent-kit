@@ -66,6 +66,7 @@ tests=(
     contract.sh
     config.sh
     reserves.sh
+    window.sh
     guard.sh
     claude-guard.sh
     account-info.sh
