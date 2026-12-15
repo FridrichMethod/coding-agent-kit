@@ -164,6 +164,7 @@ NOTES = 1 << 20  # bytes of STATE.turns a reader takes, and the size at which a 
 WITNESSED = 64  # rollouts read after a run whose hooks named turns
 TOLERANCE = 120  # seconds two reset times of one window may differ
 AGAIN = 300  # seconds after which an unchanged reading is written again
+WINDOW_NAMES = {300: "five_hour", 10080: "weekly"}  # window minutes supported for starts
 NAMING = ("task_started", "task_complete", "turn_aborted")  # event_msg types that name their turn
 TURN_ENDS = ("task_complete", "turn_aborted")
 
@@ -621,27 +622,50 @@ def merged(stored, incoming, now):
     return result
 
 
-def _event_windows(snapshot):
-    """Supported windows by length. An untimed window can block another's start but cannot start one."""
+def planning_windows(snapshot, now):
+    """Supported windows for the start planner, including untimed readings that can block a start.
+    This validation never filters what the guard stores."""
+    if snapshot is None or snapshot == {}:
+        return {}
+    seen = snapshot.get("seen_at") if isinstance(snapshot, dict) else None
+    if type(seen) is not int or not 0 < seen < LAST or seen > now + SLACK:
+        raise ValueError("invalid Codex usage timestamp")
     values = {}
-    if isinstance(snapshot, dict):
-        for key in ("primary", "secondary"):
-            try:
-                slot = window(snapshot.get(key))
-            except ValueError:
-                continue
-            if slot and slot["window_minutes"] in (300, 10080):
-                values[slot["window_minutes"]] = slot
+    for key in ("primary", "secondary"):
+        try:
+            slot = window(snapshot.get(key))
+        except ValueError:
+            raise ValueError("invalid Codex usage window") from None
+        if not slot or slot["window_minutes"] not in WINDOW_NAMES:
+            continue
+        minutes, reset = slot["window_minutes"], slot["resets_at"]
+        name = WINDOW_NAMES[minutes]
+        if name in values:
+            raise ValueError("duplicate Codex usage window")
+        if reset is not None and not seen <= reset <= seen + minutes * 60 + SLACK:
+            raise ValueError("implausible Codex reset time")
+        values[name] = slot
+    return values
+
+
+def _event_windows(snapshot, now):
+    """A rejected reading can leave the planner without a timer until a valid write wakes it."""
+    try:
+        values = planning_windows(snapshot, now)
+    except ValueError:
+        return None
     return values if any(slot["resets_at"] for slot in values.values()) else {}
 
 
-def _window_changed(previous, owner, fresh):
+def _window_changed(previous, owner, fresh, now):
     """A reason to replan, never permission to start. A drop in use can clear a reserve."""
-    before, after = _event_windows(previous.get("usage")), _event_windows(fresh)
+    before, after = _event_windows(previous.get("usage"), now), _event_windows(fresh, now)
+    if before is None or after is None:
+        return before is not after
     if before.keys() != after.keys() or after and previous.get("owner") != owner:
         return True
-    for minutes, slot in after.items():
-        old = before[minutes]
+    for name, slot in after.items():
+        old = before[name]
         if slot["used_percent"] < old["used_percent"]:
             return True
         first, second = old["resets_at"], slot["resets_at"]
@@ -706,7 +730,7 @@ def keep(accounts, path, owner, snapshot, now, rollout, launch):
     if fresh is None:
         return False
     written = accounts.write(path, {"owner": owner, "usage": fresh, "rollout": rollout, "launch": launch})
-    if written and _window_changed(data or {}, owner, fresh):
+    if written and _window_changed(data or {}, owner, fresh, now):
         _notify(path.parent, folder)
     return written
 
