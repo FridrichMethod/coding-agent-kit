@@ -877,6 +877,16 @@ import json, os, pathlib, re, signal, subprocess, sys, time, tomllib
 if os.environ.get("FAKE_REQUEST"):
     print("fabricated-sensitive native stderr", file=sys.stderr)
 if sys.argv[1:] == ["--version"]:
+    if os.environ.get("FAKE_REQUEST") and os.environ.get("FAKE_PROBE_READY"):
+        import fcntl
+        with open(os.environ["FAKE_PROBE_READY"], "x") as lease:
+            # The wrapper and its child hold the same lock until both are gone.
+            fcntl.flock(lease, fcntl.LOCK_EX)
+            subprocess.Popen([sys.executable, "-I", "-B", "-c", "import time; time.sleep(4)"],
+                             pass_fds=(lease.fileno(),), stdout=subprocess.DEVNULL)
+            if os.environ.get("FAKE_PROBE_INTERRUPT"):
+                os.kill(os.getppid(), signal.SIGTERM)
+            time.sleep(4)
     print(os.environ.get("FAKE_VERSION", "codex-cli 0.169.0"))
     if os.environ.get("FAKE_BREAK"):
         os.chmod(sys.argv[0], 0o600)  # the launch that follows cannot execute it
@@ -1038,21 +1048,32 @@ sys.exit(int(os.environ.get("FAKE_EXIT", "0")))
 
 # Exercise the internal entry point with a caller's stdin and both native output streams observable.
 REQUEST = r'''
-import json, os, sys
+import json, os, signal, sys
+from pathlib import Path
 sys.path.insert(0, sys.argv[1])
 import launch
 launch.CALLER_UMASK = os.umask(0o077)
 if os.environ.get("FAKE_READY"):
     launch.REQUEST_TIMEOUT = 1
+if os.environ.get("FAKE_PROBE_READY"):
+    launch.PROBE_TIMEOUT = 1
 calls = []
 
 class Attempt:
     def claim(self, owner):
         calls.append(["claim", owner])
+        if len(sys.argv) > 5:
+            path = Path(sys.argv[5])
+            if len(sys.argv) == 6:
+                path.unlink()
+            else:
+                path.write_text(sys.argv[6])
         return owner == sys.argv[3]
 
     def confirm(self, owner, snapshot):
         calls.append(["confirm", owner, snapshot])
+        if os.environ.get("FAKE_CONFIRM_INTERRUPT"):
+            os.kill(os.getpid(), signal.SIGTERM)
         return sys.argv[4] == "yes"
 
 try:
@@ -1599,19 +1620,23 @@ class GuardedLaunch(unittest.TestCase):
         return [*self.head(interactive), "-c", PROMPT_HOOK, "-c", TOOL_HOOK, "-c", "features.goals=false",
                 "--disable", "goals"]
 
-    def request(self, account="A", owner=TAG, confirm=True, lines=None, **env):
+    def request(self, account="A", owner=TAG, confirm=True, lines=None, on_claim=(), **env):
         self.record.unlink(missing_ok=True)
         if lines is None:
             lines = literal_turn(TURN_1, THREAD, 7, calls=0)
         rollouts = [{"thread": THREAD, "creator": [USER, WORKSPACE], "lines": lines}]
         result = subprocess.run([sys.executable, "-I", "-B", "-S", "-c", REQUEST, str(self.kit / "lib/codex-as"),
-                                 account, owner, "yes" if confirm else "no"], cwd=self.cwd, text=True, capture_output=True,
+                                 account, owner, "yes" if confirm else "no", *on_claim],
+                                cwd=self.cwd, text=True, capture_output=True,
                                 env=dict(self.env, TMPDIR=str(self.base), FAKE_REQUEST="1",
                                          FAKE_ROLLOUTS=json.dumps(rollouts), **env),
                                 input="caller data", start_new_session=True, timeout=15)
         self.assertNotIn("Traceback", result.stderr)
         self.assertNotIn("fabricated-sensitive", result.stdout + result.stderr)
         self.assertEqual(self.launches(), [])
+        self.assertEqual(list(self.base.glob("codex-as-request-*")), [])
+        if result.returncode < 0 and not result.stdout:
+            return result, []
         return result, json.loads(result.stdout)
 
     def test_window_request_runs_one_private_guarded_exec_and_confirms_its_own_snapshot(self):
@@ -1663,6 +1688,20 @@ class GuardedLaunch(unittest.TestCase):
         self.assertEqual((result.returncode, result.stderr, calls), (0, "", [["claim", TAG]]))
         self.assertFalse(self.record.exists())
         self.assertTrue(self.marker.exists())
+
+    def test_window_request_rechecks_the_login_link_and_marker_after_claim(self):
+        self.configure("[usage_reserve]\nfive_hour = 10\n")
+        auth = self.root / "accounts/A/auth.json"
+        for cause, change in (("workspace", (auth, login("A", USER, "another-workspace"))),
+                              ("subject", (auth, login("B", USER, WORKSPACE))),
+                              ("marker removed", (self.marker,)), ("link removed", (auth,))):
+            with self.subTest(cause=cause):
+                self.credential("A", USER, WORKSPACE)
+                self.trusted()
+                result, calls = self.request(on_claim=change)
+                self.assertFalse(self.record.exists(), "Codex started after the account or guard changed")
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(calls, [["claim", TAG]])
 
     def test_window_request_needs_a_fresh_witnessed_reply_and_an_unblocked_success(self):
         self.configure("[usage_reserve]\nfive_hour = 10\n")
@@ -1720,6 +1759,33 @@ class GuardedLaunch(unittest.TestCase):
                 self.assertEqual(calls, [["claim", TAG]])
                 with self.assertRaises(ProcessLookupError):
                     os.kill(int(ready.read_text()), 0)
+
+    def test_window_request_supervises_the_version_probe_and_its_child(self):
+        self.trusted()
+        self.configure("[usage_reserve]\nfive_hour = 10\n")
+        for interrupt, status in (("", 1), ("yes", -signal.SIGTERM)):
+            with self.subTest(interrupt=interrupt):
+                ready = self.base / ("probe-" + interrupt)
+                result, calls = self.request(FAKE_PROBE_READY=str(ready), FAKE_PROBE_INTERRUPT=interrupt)
+                self.assertEqual((result.returncode, calls), (status, []), result.stderr)
+                self.assertFalse(self.record.exists())
+                with ready.open() as lease:
+                    deadline = time.monotonic() + 1
+                    while True:
+                        try:
+                            fcntl.flock(lease, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                            break
+                        except BlockingIOError:
+                            if time.monotonic() >= deadline:
+                                self.fail("the probe's child kept its lease after the launcher exited")
+                            time.sleep(0.01)
+
+    def test_window_request_a_signal_during_confirmation_leaves_no_project(self):
+        self.trusted()
+        self.configure("[usage_reserve]\nfive_hour = 10\n")
+        result, _ = self.request(FAKE_CONFIRM_INTERRUPT="yes")
+        self.assertEqual(result.returncode, -signal.SIGTERM)
+        self.assertTrue(self.record.exists())
 
     def test_without_reserves_a_launch_is_unchanged_and_passes_no_guard(self):
         inherited = dict.fromkeys(VARIABLES, "inherited")

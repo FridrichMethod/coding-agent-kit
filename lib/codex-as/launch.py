@@ -10,6 +10,7 @@ turn, by creator and time when none does but a hook ran, else nothing) and a
 check that Codex ran the hooks.
 """
 
+from contextlib import nullcontext
 import fcntl
 import hashlib
 import importlib.util
@@ -172,36 +173,51 @@ class Supervision:
 
 
 SUPERVISION = []
+PROBE_TIMEOUT = 10
+REQUEST_TIMEOUT = 120
+
+
+def spawn(command, env, fd=None, *, unattended=False, stdout=subprocess.DEVNULL):
+    """Unattended children get their own process group so signals and deadlines cover native wrappers too."""
+    options = {}
+    if unattended:
+        options = dict(stdin=subprocess.DEVNULL, stdout=stdout, stderr=subprocess.DEVNULL, process_group=0)
+    for supervision in SUPERVISION:
+        supervision.child = None  # queue signals during exec startup even after a completed version probe
+    child = subprocess.Popen(command, env=env, pass_fds=() if fd is None else (fd,), umask=CALLER_UMASK, **options)
+    for supervision in SUPERVISION:
+        supervision.separate_group = unattended
+        supervision.child = child
+        for signum in supervision.pending:
+            supervision.forward(signum, None)
+        supervision.pending.clear()
+    return child
 
 
 def check_version(codex, *, unattended):
     """Keep the native version and its diagnostics out of unattended output, even on refusal."""
-    options = dict(stderr=subprocess.DEVNULL, timeout=10) if unattended else {}
-    try:
-        version = subprocess.run([codex, "--version"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                 text=True, check=False, **options)
+    command = [codex, "--version"]
+    if not unattended:
+        version = subprocess.run(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, text=True, check=False)
         if not version.returncode:
             guard.codex_version(version.stdout)
         return version.returncode
-    except subprocess.TimeoutExpired:
-        guard.fail("Codex version check timed out; no launch performed.")
-    except ValueError:
-        if not unattended:
-            raise
-        guard.fail("cannot verify Codex version %d.%d.%d or newer; no launch performed." % guard.MINIMUM_VERSION)
+    with spawn(command, None, unattended=True, stdout=subprocess.PIPE) as child:
+        try:
+            output, _ = child.communicate(timeout=PROBE_TIMEOUT)
+            if not child.returncode:
+                guard.codex_version(output.decode())
+            return child.returncode
+        except subprocess.TimeoutExpired:
+            signal_group(child, signal.SIGKILL)
+            guard.fail("Codex version check timed out; no launch performed.")
+        except ValueError:
+            guard.fail("cannot verify Codex version %d.%d.%d or newer; no launch performed." % guard.MINIMUM_VERSION)
 
 
 def run_native(command, env, fd=None, *, timeout=None):
     """Run native Codex; the result is negative for a signal, like Popen.returncode."""
-    # Only the unattended request has a deadline. Include a native wrapper's children in the timeout.
-    options = {} if timeout is None else dict(stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                                              stderr=subprocess.DEVNULL, process_group=0)
-    child = subprocess.Popen(command, env=env, pass_fds=() if fd is None else (fd,), umask=CALLER_UMASK, **options)
-    for supervision in SUPERVISION:
-        supervision.separate_group = timeout is not None
-        supervision.child = child
-        for signum in supervision.pending:
-            supervision.forward(signum, None)
+    child = spawn(command, env, fd, unattended=timeout is not None)
     try:
         return child.wait(timeout=timeout)
     except subprocess.TimeoutExpired:
@@ -809,14 +825,18 @@ def main(args):
     return launch_account(config, args, reserves)
 
 
-REQUEST_TIMEOUT = 120
+def same_login(layout, baseline, tag):
+    """Recheck the managed link, ChatGPT identity and workspace under the shared lease."""
+    current = layout.validate()
+    return storage.same_identity(current, baseline) and usage.tag(storage.owner(current)) == tag
 
 
 def start_request(config, account, attempt):
     """One guarded exec. Only the attempt can claim the login or confirm the window from its own reply."""
     if attempt is None:
         guard.fail("a usage window start requires an attempt.")
-    with tempfile.TemporaryDirectory(prefix="codex-as-request-") as directory:
+    # A late signal is re-raised only after the temporary project has been removed.
+    with Supervision(), tempfile.TemporaryDirectory(prefix="codex-as-request-") as directory:
         args = [account, "exec", "-C", directory, "--skip-git-repo-check", "--sandbox", "read-only",
                 "-c", 'model_reasoning_effort="low"', "Reply only with OK. Do not use tools."]
         return launch_account(config, args, reserve.Overrides(), attempt)
@@ -928,7 +948,7 @@ def launch_account(config, args, reserves, attempt=None):
     # The guard's start time, a whole second: it names this launch's state and bounds what its hooks read.
     started, state = int(time.time()), None
     # The launch's state exists only under Supervision, so a signal never leaves it behind.
-    with Supervision():
+    with (Supervision() if attempt is None else nullcontext(SUPERVISION[-1])) as supervision:
         try:
             try:
                 if guarding:
@@ -942,8 +962,16 @@ def launch_account(config, args, reserves, attempt=None):
                     if attempt is None:
                         print(guard.styled("codex-as: " + policy.describe() + "; hooks refuse new prompts and tool calls "
                                            "at a reserve.", "36", 2), file=sys.stderr)
+                    elif supervision.late:
+                        return 1
                     elif not attempt.claim(tag):
                         return 0
+                    else:
+                        # A concurrent client can change the login or revoke hook trust during the claim.
+                        # Keep the claim even when this final check refuses the launch.
+                        guard.private_metadata(marker)
+                        if not same_login(layout, baseline, tag) or supervision.late:
+                            return 1
                 # The span of this run's own lines, for the check after it and for the account record of a run
                 # that the scan records.
                 begun = time.time()
@@ -971,8 +999,7 @@ def launch_account(config, args, reserves, attempt=None):
                     owner, snapshot = witnessed
                     if owner != tag or not int(begun) <= snapshot["seen_at"] <= ended:
                         return 1
-                    current = layout.validate()
-                    if not storage.same_identity(current, baseline) or usage.tag(storage.owner(current)) != tag:
+                    if not same_login(layout, baseline, tag):
                         return 1
                     return 0 if attempt.confirm(tag, snapshot) else 1
         finally:
