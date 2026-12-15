@@ -112,6 +112,10 @@ unchanged windows (reset times at most TOLERANCE apart) are written again only
 AGAIN seconds apart; a seen_at more than SLACK seconds ahead of this host's
 clock is never stored, and a stored one gives way to the next reading. Another
 owner's file, or one that cannot be read, is replaced. There is no lock.
+After a write that can change a window start, keep() signals an optional
+consumer by creating an empty window-events/pending in the guard directory.
+The consumer provides the private window-events directory and removes the
+marker before reading the accounts. Concurrent notifications coalesce.
 
 The last snapshot of a run whose hooks named turns (witnessed): of each noted
 rollout, regular files only, the newest file time first and at most WITNESSED,
@@ -123,6 +127,7 @@ noted for it gives nothing, since what stands there is not the run's. A missing
 rollout, a link and a tail that names no turn are not viewed.
 """
 
+from contextlib import ExitStack
 from datetime import datetime, timezone
 import json
 import math
@@ -616,6 +621,60 @@ def merged(stored, incoming, now):
     return result
 
 
+def _event_windows(snapshot):
+    """Supported windows by length. An untimed window can block another's start but cannot start one."""
+    values = {}
+    if isinstance(snapshot, dict):
+        for key in ("primary", "secondary"):
+            try:
+                slot = window(snapshot.get(key))
+            except ValueError:
+                continue
+            if slot and slot["window_minutes"] in (300, 10080):
+                values[slot["window_minutes"]] = slot
+    return values if any(slot["resets_at"] for slot in values.values()) else {}
+
+
+def _window_changed(previous, owner, fresh):
+    """A reason to replan, never permission to start. A drop in use can clear a reserve."""
+    before, after = _event_windows(previous.get("usage")), _event_windows(fresh)
+    if before.keys() != after.keys() or after and previous.get("owner") != owner:
+        return True
+    for minutes, slot in after.items():
+        old = before[minutes]
+        if slot["used_percent"] < old["used_percent"]:
+            return True
+        first, second = old["resets_at"], slot["resets_at"]
+        if first != second and (first is None or second is None or abs(first - second) > SLACK):
+            return True
+    return False
+
+
+def _private_directory(info):
+    return stat.S_ISDIR(info.st_mode) and info.st_uid == os.getuid() and stat.S_IMODE(info.st_mode) == 0o700
+
+
+def _notify(directory, folder):
+    """Best effort. Only the consumer creates window-events and only it removes pending."""
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    try:
+        with ExitStack() as stack:
+            guard = os.open(directory, flags)
+            stack.callback(os.close, guard)
+            info = os.fstat(guard)
+            if not _private_directory(info) or not os.path.samestat(info, folder):
+                return
+            events = os.open("window-events", flags, dir_fd=guard)
+            stack.callback(os.close, events)
+            if not _private_directory(os.fstat(events)):
+                return
+            marker = os.open("pending", os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=events)
+            stack.callback(os.close, marker)
+            os.fchmod(marker, 0o600)  # even under a restrictive umask
+    except OSError:
+        pass  # no consumer, an outstanding signal or a failure independent of the attested write
+
+
 def keep(accounts, path, owner, snapshot, now, rollout, launch):
     """Merge SNAPSHOT into the account's attested usage at PATH (merged()); True when it wrote.
 
@@ -633,7 +692,7 @@ def keep(accounts, path, owner, snapshot, now, rollout, launch):
     if not isinstance(owner, str) or not OWNER.fullmatch(owner):
         raise ValueError("not the tag of a login")
     folder = os.lstat(path.parent)
-    if not stat.S_ISDIR(folder.st_mode) or folder.st_uid != os.getuid() or stat.S_IMODE(folder.st_mode) != 0o700:
+    if not _private_directory(folder):
         raise ValueError(f"{path.parent}: not an owned, real directory with permissions 0700")
     seen = snapshot.get("seen_at") if isinstance(snapshot, dict) else None
     if type(seen) is not int or seen > now + SLACK:
@@ -646,7 +705,10 @@ def keep(accounts, path, owner, snapshot, now, rollout, launch):
     fresh = merged(stored, snapshot, now)
     if fresh is None:
         return False
-    return accounts.write(path, {"owner": owner, "usage": fresh, "rollout": rollout, "launch": launch})
+    written = accounts.write(path, {"owner": owner, "usage": fresh, "rollout": rollout, "launch": launch})
+    if written and _window_changed(data or {}, owner, fresh):
+        _notify(path.parent, folder)
+    return written
 
 
 def witnessed(root, notes, skew=0):

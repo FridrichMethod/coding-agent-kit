@@ -1278,12 +1278,133 @@ class Merged(unittest.TestCase):
         self.dir.mkdir()
         self.dir.chmod(0o700)
         self.path = self.dir / "codex-usage-A.json"
+        self.events = self.dir / "window-events"
+        self.pending = self.events / "pending"
 
     def keep(self, snapshot, now=NOW, owner=TAG, path=None):
         return usage.keep(accounts, self.path if path is None else path, owner, snapshot, now, REL_A, self.LAUNCH)
 
     def stored(self):
         return json.loads(self.path.read_text())
+
+    def test_window_events_compare_committed_windows_by_length(self):
+        self.events.mkdir()
+
+        def check(snapshot, notify, owner=TAG):
+            with self.subTest(snapshot=snapshot, owner=owner):
+                self.assertTrue(self.keep(snapshot, owner=owner))
+                self.assertEqual(self.pending.exists(), notify)
+                if notify:
+                    self.pending.unlink()
+
+        check(reading(NOW - 400, 1, 60), False)
+        check(reading(NOW - 399, 1, 300, None), False)
+        check(reading(NOW - 398, 2, 300), True)
+        check(reading(NOW - 397, 3, 300), False)
+        check(reading(NOW - 97, 3, 300), False)  # timestamp-only rewrite
+        check(reading(NOW - 96, 4, 300, OURS + usage.SLACK), False)
+        check(reading(NOW - 95, 5, 300, OURS - 1), True)
+        check(reading(NOW - 94, 6, 300, OURS + usage.SLACK), True)
+        check(reading(NOW - 93, 80), True)  # the five-hour window survives the merge
+        check(reading(NOW - 92, 7, 300, OURS + usage.SLACK, slot(81, 10080)), False)
+        check(reading(NOW - 91, 79), True)  # a reserve can clear before the reset
+        check(reading(NOW - 90, 79, resets=None), True)
+        check(reading(NOW - 89, 80, resets=None), False)
+        check(reading(NOW - 88, 78, resets=None), True)
+        check(reading(NOW - 87, 8, 300), True)  # the untimed blocker is gone
+        check(reading(NOW - 87, 8, 300), True, "0" * 16)
+        check(reading(NOW - 86, 9, 300, None), True, "0" * 16)  # loss of the only reset
+
+    def test_window_events_require_a_successful_write(self):
+        self.events.mkdir()
+        snapshot = reading(NOW, 20)
+        with patch.object(os, "replace", side_effect=OSError("full")), self.assertRaises(OSError):
+            self.keep(snapshot)
+        with patch.object(accounts, "write", return_value=False):
+            self.assertFalse(self.keep(snapshot))
+        self.assertFalse(self.pending.exists())
+        self.assertTrue(self.keep(snapshot))
+        self.pending.unlink()
+        self.assertFalse(self.keep(reading(NOW, 21, resets=THEIRS)))
+        self.assertFalse(self.keep(reading(NOW + 1, 20, resets=OURS + 17)))
+        self.assertFalse(self.pending.exists())
+
+    def test_window_events_never_target_a_replacement_guard_directory(self):
+        self.events.mkdir()
+        write, saved = accounts.write, self.dir.parent / "saved"
+
+        def replace_guard(path, data):
+            wrote = write(path, data)
+            self.assertFalse(self.pending.exists())
+            self.dir.rename(saved)
+            self.events.mkdir(parents=True)
+            return wrote
+
+        with patch.object(accounts, "write", replace_guard):
+            self.assertTrue(self.keep(reading(NOW, 1)))
+        self.assertEqual(accounts.read(saved / self.path.name)["usage"], reading(NOW, 1))
+        self.assertFalse(self.pending.exists())
+
+    def test_window_events_coalesce_across_concurrent_aliases_of_a_login(self):
+        from concurrent.futures import ThreadPoolExecutor
+
+        self.events.mkdir()
+        start = threading.Barrier(3, timeout=10)
+
+        def write(path):
+            start.wait()
+            return self.keep(reading(NOW, 20), path=path)
+
+        paths = [self.dir / f"codex-usage-{alias}.json" for alias in "ABC"]
+        os.umask(0o777)
+        with ThreadPoolExecutor(3) as pool:
+            self.assertEqual(list(pool.map(write, paths)), [True] * 3)
+        self.assertEqual([accounts.read(path)["owner"] for path in paths], [TAG] * 3)
+        self.assertEqual(list(self.events.iterdir()), [self.pending])
+        info = self.pending.lstat()
+        self.assertTrue(stat.S_ISREG(info.st_mode))
+        self.assertEqual((stat.S_IMODE(info.st_mode), info.st_uid, info.st_nlink, info.st_size), (0o600, os.getuid(), 1, 0))
+        self.assertTrue(self.keep(reading(NOW + 1, 21, resets=THEIRS)))
+        self.assertEqual(self.pending.lstat(), info)
+
+    def test_window_events_only_in_an_owned_real_private_directory(self):
+        self.assertTrue(self.keep(reading(NOW - 3, 1)))
+        self.assertFalse(self.events.exists())
+        elsewhere = self.dir.parent / "elsewhere"
+        elsewhere.mkdir()
+        self.events.symlink_to(elsewhere)
+        self.assertTrue(self.keep(reading(NOW - 2, 2, resets=THEIRS)))
+        self.assertEqual(list(elsewhere.iterdir()), [])
+        self.events.unlink()
+        self.events.mkdir()
+        self.events.chmod(0o750)
+        self.assertTrue(self.keep(reading(NOW - 1, 3)))
+        self.events.chmod(0o700)
+        actual, events = os.fstat, self.events.stat()
+
+        def foreign(fd):
+            info = actual(fd)
+            if os.path.samestat(info, events):
+                return SimpleNamespace(st_mode=info.st_mode, st_uid=info.st_uid + 1)
+            return info
+
+        with patch.object(os, "fstat", foreign):
+            self.assertTrue(self.keep(reading(NOW, 4, resets=THEIRS)))
+        self.assertEqual(list(self.events.iterdir()), [])
+        self.assertEqual(self.stored()["usage"], reading(NOW, 4, resets=THEIRS))
+
+    def test_window_events_never_touch_existing_links(self):
+        self.events.mkdir()
+        target = self.dir.parent / "other"
+        target.write_text("untouched")
+        target.chmod(0o640)
+        for i, link in enumerate((self.pending.symlink_to, self.pending.hardlink_to)):
+            link(target)
+            before = self.pending.lstat()
+            self.assertTrue(self.keep(reading(NOW + i, 1, resets=(OURS, THEIRS)[i])))
+            self.assertEqual(self.pending.lstat(), before)
+            self.assertEqual((target.read_text(), stat.S_IMODE(target.stat().st_mode)), ("untouched", 0o640))
+            self.pending.unlink()
 
     def test_the_newest_reading_wins(self):
         self.assertEqual(usage.merged(None, reading(NOW, 10.0), NOW), reading(NOW, 10.0))
@@ -1809,6 +1930,21 @@ class Remember(unittest.TestCase):
 
     def stored(self):
         return json.loads((self.config.state_dir / "accounts/codex-A.json").read_text())
+
+    def test_window_events_after_a_run_require_a_witnessed_general_family_reading(self):
+        guard = accounts.directory(self.config, create=True, name="guard")
+        events = guard / "window-events"
+        events.mkdir()
+        tag = usage.tag((USER, WORKSPACE))
+        state = str(guard / "launch")
+        Path(state + ".turns").write_bytes(f"o {tag}\n".encode() + usage.turn_note(TURN_A, REL_A))
+        path = rollout(self.base, THREAD, [])
+        for when, rate, notify in ((NOW - 10, dict(weekly(40), limit_id="other"), False), (NOW - 5, weekly(41), True)):
+            with path.open("a") as stream:
+                stream.writelines(json.dumps(record) + "\n" for record in whole(when, TURN_A, rate))
+            with patch.object(time, "time", return_value=NOW):
+                self.launch.recorded(self.layout, self.raw, state)
+            self.assertEqual((events / "pending").exists(), notify)
 
     def test_a_newer_record_written_during_the_scan_is_kept(self):
         launch, config = self.launch, self.config
