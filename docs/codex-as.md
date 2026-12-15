@@ -10,7 +10,55 @@ codex-as ayting exec --json "Check the tests"
 
 Existing accounts launch directly. Missing accounts require confirmation, followed by native device login in an empty temporary `CODEX_HOME`; after saving complete JSON credentials, the original command continues. No sourcing or separate initialization step is needed.
 
-Apart from `-h` (`--help`), the launcher has its own queries, none starting Codex or opening a credential: `codex-as -l` (`--list`) prints the account names (what Bash completion offers), `codex-as --labels` prints them with their last-seen emails (the zsh descriptions), `codex-as -i NAME` (`--info NAME`) prints the last-seen email, plan and usage of one account, and `codex-as --show-config` prints the configuration file in use, the `codex` executable, `<codex_home>` and `<secrets_dir>`. Each but `-i NAME` is accepted only as the single argument; the aliases `--list-accounts`, `--account-labels` and `--account-info NAME` are accepted too, and any other dash word before `NAME` is refused with a hint that Codex options go after it (see [own options](account-launchers.md#own-options)).
+Apart from `-h` (`--help`), the launcher has its own queries, none starting Codex or opening a credential: `codex-as -l` (`--list`) prints the account names (what Bash completion offers), `codex-as --labels` prints them with their last-seen emails (the zsh descriptions), `codex-as -i NAME` (`--info NAME`) prints the last-seen email, plan and usage of one account, and `codex-as --show-config` prints the configuration file in use, the `codex` executable, `<codex_home>` and `<secrets_dir>`. Each but `-i NAME` is accepted only as the single argument; the aliases `--list-accounts`, `--account-labels` and `--account-info NAME` are accepted too. See [own options](account-launchers.md#own-options) for the reserve flags and remaining commands.
+
+## Window starts
+
+`codex-as --start-window NAME [--dry-run]` checks one account. The
+[setup guide](account-launchers.md#starting-a-codex-usage-window) explains
+how to opt in, preview a check and use an external scheduler. This command
+accepts no native arguments or reserve overrides.
+
+The source is the guard's private `codex-usage-NAME.json` for the ChatGPT
+user and workspace, which includes readings from guarded sessions that
+are still open. The command identifies five-hour and weekly windows by
+duration (300 and 10080 minutes) in either slot. It uses their observed
+reset timestamps. The offline `--info` cache can include sessions without
+hooks and cannot authorize a request.
+
+Just before launch the kit checks the login and stored reading again.
+It records the attempted reset times by login in `guard/codex-window-TAG.json`,
+where `TAG` is the same user and workspace hash as in the guard's notes.
+A short lock on a stable sibling `.lock` file serializes the read and
+atomic replacement of the JSON file. This prevents two concurrent checks
+using the same state directory from spending quota on the same observed
+reset, even under two names for one login. A reset within 120 seconds of
+the previous attempt counts as the same one. Separate hosts with separate
+state cannot coordinate. Another client can use the account without
+updating this host's readings, so an extra request is still possible.
+
+An unattended check exits 1 if an account or setup lock is busy before
+launch. No attempt has been recorded yet, so a later invocation can try
+again. After recording the attempt, the launcher rechecks the account
+link, login, workspace and local hook marker before running Codex. A failed
+check leaves the attempt recorded. Avoid changing the login during the
+command. The native CLI opens its credentials separately, and the kit can
+only verify that its prompt hook ran after the native command returns.
+
+One attempt runs a fresh `codex exec` with a private empty working directory,
+a read-only sandbox, low reasoning effort, closed stdin and a fixed prompt
+asking for just `OK` without tools. It keeps the normal guard hooks and
+session recording. Native startup hooks, configuration and retries still
+apply. The kit submits one prompt. Codex controls how many HTTP requests
+and tokens it uses. The version check has a 10-second timeout and the model
+command has a 120-second timeout. A cancellation during the version check
+stops the run even if a wrapper reports a successful version afterward.
+
+Confirmation requires a successful guarded run and a fresh reading from
+that launch's own turn for the original login. Every due window must
+have a new future reset, with a corresponding reading in the guard's
+state. A successful process exit alone cannot establish this, since
+the native command can exit 0 even when the guard refused the prompt.
 
 ## Daemon takeover
 

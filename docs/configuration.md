@@ -1,10 +1,9 @@
 # Configuration
 
 `codex-as` and `claude-as` read one optional TOML file. Without it they use
-the defaults below. Its top-level keys move paths and name executables. One
-table adds opt-in behavior: [usage reserves](#usage-reserves)
-(`[usage_reserve]`). A file whose reserves all resolve off launches exactly
-as no file.
+the defaults below. Its top-level strings move paths and name executables.
+Optional tables control [usage reserves](#usage-reserves) and
+[Codex window starts](#codex-window-starts).
 
 `lib/coding-agent-kit/config.py` is the only code that reads it, and the only
 launcher or completion code that reads `HOME`. Each run loads it once, after
@@ -44,7 +43,7 @@ it. A `state_dir` key is an unknown key and only warns.
 
 ## Format and keys
 
-The keys are top-level strings, all optional:
+All four top-level strings are optional.
 
 ```toml
 codex = "codex"
@@ -55,9 +54,8 @@ secrets_dir = "~/.secrets"
 
 This file, with the defaults written out, behaves exactly like no file. Put
 the keys before any `[table]` header: TOML assigns the keys that follow a
-header to that table. Any table but `[usage_reserve]` counts as one unknown
-key, and the keys in it are not read; a key that lands in `[usage_reserve]`
-by mistake is an unknown key there.
+header to that table. The loader recognizes the `usage_reserve` and
+`window_start` tables. Other top-level tables each count as one unknown key.
 
 | Key | Default | Used by | Value |
 | --- | --- | --- | --- |
@@ -69,7 +67,7 @@ by mistake is an unknown key there.
 Both launchers validate every key, so an invalid `codex_home` also stops
 `claude-as`.
 
-Rules for every key:
+Each of these four keys follows the same rules.
 
 - The value is a non-empty string without control characters (U+0000 to
   U+001F and U+007F to U+009F, so C1 controls such as CSI are refused too),
@@ -195,6 +193,29 @@ without reserves, and a 0.8 kit applies them by rules of its own (see the
 [changelog](../CHANGELOG.md)), so run 0.9.0 or newer on every host that
 shares a file that turns a reserve on.
 
+## Codex window starts
+
+Opt in by account name. To let `work` start only its weekly window, add
+the following table to the same file as your [usage reserves](#usage-reserves).
+
+```toml
+[window_start.work]
+weekly = true
+five_hour = false
+```
+
+Both fields are optional TOML booleans and default to `false`. Each
+`[window_start.NAME]` applies only to that Codex account. There is no global
+opt-in. The setting takes effect only when a caller invokes
+`codex-as --start-window NAME`. The kit installs no schedule. To turn off
+future starts, remove the table or set both fields to `false`.
+
+The command needs a configured reserve on at least one window, since
+the guard supplies usage readings for the login that produced them.
+An enabled reserve of `0` also records readings. Keep any existing reserve
+percentages. Use `codex-as --start-window work --dry-run` to preview the
+decision offline. See [setup, timing and quota cost](account-launchers.md#starting-a-codex-usage-window).
+
 ## File permissions
 
 The file decides which executable runs with your credentials and where your
@@ -273,7 +294,7 @@ TOOL: FILE: unknown key KEY ignored
 ```
 
 A key that is not a bare TOML key is shown JSON-quoted, for example
-`unknown key "a b" ignored`. A key inside `[usage_reserve]` is shown
+`unknown key "a b" ignored`. A key inside `[usage_reserve]` or `[window_start.NAME]` is shown
 dotted, each part that is not bare JSON-quoted, for example
 `unknown key usage_reserve.codex_accounts.work."five hour" ignored`.
 
@@ -309,6 +330,7 @@ TOOL: FILE: codex_home: must not be inside secrets_dir.
 TOOL: FILE: secrets_dir: must differ from the account metadata directory DIR.
 TOOL: FILE: TABLE: must be a table.
 TOOL: FILE: KEY: must be a number from 0 through 100, or "off".
+TOOL: FILE: KEY: must be a boolean.
 TOOL: FILE: TABLE: invalid account name (ASCII letters, digits, _ or -; no leading -).
 ```
 
@@ -324,8 +346,9 @@ reserve errors `TABLE` and `KEY` are dotted as in the warning: `TABLE` is
 `usage_reserve`, `usage_reserve.codex_accounts`,
 `usage_reserve.claude_accounts`, or one account's table below them, and
 `KEY` names the field, for example
-`usage_reserve.codex_accounts.work.weekly`. The invalid account name itself
-is never printed.
+`usage_reserve.codex_accounts.work.weekly`. Window start errors use
+`window_start`, `window_start.NAME` or a field such as `window_start.work.weekly`.
+The invalid account name itself is never printed.
 
 Some launch errors name configured values, and only appear with a
 non-default configuration:
@@ -386,7 +409,7 @@ secrets_dir = /home/u/.secrets
   `not found on PATH` for a bare name, or `not an executable file` for a
   configured path that is missing or not executable.
 - Paths are shown expanded and normalized, exactly as the launchers use them.
-- Reserves are not shown.
+- This output omits reserves and window starts.
 - Warnings go to stderr first. An invalid file prints its error and exits 1.
 
 `TOOL --list` prints one account name per line, sorted, from

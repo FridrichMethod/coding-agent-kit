@@ -8,3 +8,4 @@ unset CODING_AGENT_KIT_CONFIG CODING_AGENT_KIT_COLOR CODING_AGENT_KIT_USAGE_FILE
 
 TEST_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 python3 -I -B -m unittest discover -s "$TEST_DIR" -p test_window.py -v "$@"
+python3 -I -B -m unittest discover -s "$TEST_DIR" -p test_window_start.py -v "$@"

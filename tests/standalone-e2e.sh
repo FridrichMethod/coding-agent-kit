@@ -313,6 +313,10 @@ label   not set (claude-as --label work LABEL)
 usage   not recorded yet"
 run info-missing codex-as --account-info B
 expect info-missing 1 '' 'codex-as: no account B.'
+run window-preview codex-as --start-window A --dry-run
+expect window-preview 0 'codex-as: A: disabled'
+run window-disabled codex-as --start-window A
+expect window-disabled 0 ''
 # The 0.7 names and short forms answer as the older spellings do: the
 # same exit status and the same bytes as the run named on the left.
 for pair in 'list -l' 'list --list' 'labels --labels' 'info -i' 'info --info'; do
@@ -328,7 +332,7 @@ for pair in 'list -l' 'list --list' 'labels --labels' 'info -i' 'info --info'; d
             die "$tool ${args[*]} differs from its older spelling"
     done
 done
-[[ "$(snapshot "$H")" == "$BEFORE" && ! -s "$RECORD" ]] || die 'an account query wrote to HOME or started a CLI'
+[[ "$(snapshot "$H")" == "$BEFORE" && ! -s "$RECORD" ]] || die 'a query or disabled window start wrote to HOME or started a CLI'
 completions A work
 : >"$RECORD"
 run launch-codex codex-as A exec hello

@@ -139,6 +139,7 @@ claude-as --label personal "me@example.com"
 | `-l`, `--list` | the account names, what completion offers |
 | `--labels` | `NAME<TAB>LABEL` lines: the email for Codex, the label for Claude |
 | `-i NAME`, `--info NAME` | the last-seen details of one account, offline: email, plan and usage for Codex, label and usage for Claude |
+| `codex-as --start-window NAME [--dry-run]` | [Start an opted-in Codex window](docs/account-launchers.md#starting-a-codex-usage-window) with a small request when due. Uses quota. Preview offline with `--dry-run`. |
 | `claude-as --label NAME [LABEL]` | sets a Claude label, asks for it, or clears it with an empty one |
 | `--show-config` | the configuration in effect |
 | `-h`, `--help` | the help |
@@ -153,7 +154,9 @@ go after NAME, and any other dash word before it is refused with a hint
 One optional TOML file (`CODING_AGENT_KIT_CONFIG`, otherwise
 `${XDG_CONFIG_HOME:-~/.config}/coding-agent-kit/config.toml`) moves paths,
 names executables and sets usage reserves globally or per account
-(`[usage_reserve]`). Without it the launchers use the defaults:
+(`[usage_reserve]`). [Window starts](docs/configuration.md#codex-window-starts)
+are off by default. Only the explicit `--start-window` command uses them.
+Without a file the launchers use the defaults below.
 
 ```toml
 codex = "codex"            # executable: a name looked up on PATH, or an absolute or ~/ path

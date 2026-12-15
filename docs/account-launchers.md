@@ -24,11 +24,11 @@ Valid local credentials launch immediately. A missing account lists existing acc
 
 Claude setup-token tokens typically last one year and do not renew automatically. They support model requests, with no guarantee for Remote Control or claude.ai connectors; local MCP remains usable. [Official documentation](https://code.claude.com/docs/en/authentication)
 
-Confirmation and login I/O use a separate `/dev/tty`, preserving the final stdin/stdout/stderr, cwd, arguments, and exit code. A missing account is refused without a controlling terminal; there is no `--yes`. The wrapper's [own options](#own-options), and `codex-as NAME` with a root help or version flag, `help`, `update` or `completion`, run without the account and never start a login.
+Confirmation and login I/O use a separate `/dev/tty`, preserving the final stdin/stdout/stderr, cwd, arguments, and exit code. A missing account is refused without a controlling terminal; there is no `--yes`. The wrapper's [own options](#own-options) never start a login. Only `codex-as --start-window` can launch a model request among them. Root help, version, `help`, `update` and `completion` run without the account.
 
 ## Own options
 
-Each launcher has a few options of its own. They count only as the first argument, by exact match and with exactly the arguments shown; everything after `NAME` goes to the native CLI. An account name never starts with `-`, so an own option never meets a native one.
+Each launcher has a few options of its own. They count only as the first argument, by exact match and with exactly the arguments shown. For an ordinary launch, arguments after `NAME` go to the native CLI. An account name never starts with `-`, so an own option never meets a native one.
 
 | Option | Alias | Output |
 | --- | --- | --- |
@@ -37,6 +37,7 @@ Each launcher has a few options of its own. They count only as the first argumen
 | `-l`, `--list` | `--list-accounts` | the account names, one per line |
 | `--labels` | `--account-labels` | `NAME<TAB>LABEL` lines, the descriptions of the zsh completions |
 | `-i NAME`, `--info NAME` | `--account-info NAME` | the last-seen details of one account ([account metadata](#account-metadata)) |
+| `codex-as --start-window NAME [--dry-run]` | | one [Codex window check](#starting-a-codex-usage-window), with a quota-consuming request only when enabled and due |
 | `--show-config` | | the configuration in effect ([configuration](configuration.md)) |
 | `claude-as --label NAME [LABEL]` | `claude-as --set-label NAME [LABEL]` | sets a Claude label, asks for it, or clears it with an empty one |
 
@@ -75,6 +76,65 @@ A linked checkout reports its directory.
 $ codex-as --version
 coding-agent-kit 0.7.0 (managed v0.7.0, channel 0.7)
 ```
+
+## Starting a Codex usage window
+
+When a [seven-day window starts on first use](https://community.openai.com/t/weekly-limits-reset-date-suddenly-changed/1364615/8),
+waiting until morning after an overnight reset can move the next reset by
+hours. The kit can make one small request shortly after the last observed
+reset. This **uses quota** and can incur charges under the account's billing
+settings. The server decides the new reset time. The command cannot
+guarantee a fixed weekday,
+buy a reset or redeem one.
+
+1. Choose **one host** for each account. Use an existing ChatGPT login and
+   [configure the windows](configuration.md#codex-window-starts) you want.
+   Both start options default to off. Here is a weekly-only example for
+   `work` with a 10% reserve on each limit. If you already have reserves,
+   keep them and add just the `window_start.work` table.
+
+   ```toml
+   [usage_reserve.codex_accounts.work]
+   five_hour = 10
+   weekly = 10
+
+   [window_start.work]
+   weekly = true
+   ```
+
+2. Run `codex-as work` interactively on that host. Review and trust the
+   [guard hooks](#codex-as-with-a-reserve) and let a normal task use a tool.
+   Exit the session so the kit can record the latest reading. The command
+   needs a guarded reading for this login and an enabled reserve. It
+   never enrolls a new account.
+3. Preview with `codex-as --start-window work --dry-run`. This reads local
+   state without waiting, opening a credential, writing files or starting
+   Codex. A due preview still requires login and guard checks at launch.
+4. Have your scheduler invoke `codex-as --start-window work` once per minute
+   on that host. Run as the same user, with the same home, configuration and
+   state directories, and with `codex-as`, `codex` and Python 3.11+ on
+   `PATH`. Use a separate invocation for each opted-in account. The kit
+   installs no scheduled job and starts no background service.
+
+The command normally exits immediately. Within a minute of its target
+(reset time plus 15 seconds), it can wait up to 60 seconds and then recheck
+the reading. If both enabled windows have expired, one prompt covers them.
+An active reserve on the other window can delay the attempt. A 100% reserve
+on a reported window prevents an unattended start. A sleeping host
+can catch up until another full window of the same length has elapsed.
+Missing or stale readings need another normal guarded session.
+
+An idle check exits 0 silently. A confirmed request exits 0 and prints the
+new reset times in UTC. An invalid invocation exits 2. Configuration,
+account or launch errors and unconfirmed attempts return a failure status.
+After an uncertain outcome, use `--dry-run` and check Usage in Codex.
+The kit keeps its attempt record even after a timeout or missing reply
+so repeated checks cannot replay the same reset. A normal guarded request
+can provide the next reading. To stop, remove the scheduler entry or
+disable the corresponding [settings](configuration.md#codex-window-starts).
+A check that is already running uses the settings it read at startup.
+
+See [the Codex implementation and limits](codex-as.md#window-starts).
 
 ## Usage reserves
 
@@ -336,7 +396,7 @@ Privacy: emails and labels appear in completion previews, screen shares and reco
 
 ## Completion, installation, and concurrency
 
-`install.sh` links the zsh completions into `PREFIX/share/zsh/site-functions`, which must be on `fpath` before `compinit` runs (with oh-my-zsh, before it is sourced; the installer prints the line), and the Bash completions into the bash-completion user directory, `${BASH_COMPLETION_USER_DIR:-${XDG_DATA_HOME:-~/.local/share}/bash-completion}/completions`, where bash-completion autoloads them. For the first argument Bash runs `codex-as --list-accounts` or `claude-as --list-accounts` and zsh `--account-labels`, which adds each account's email or label as its description, so the launchers must be on `PATH`; the listing enumerates only safe filenames and metadata, without reading credentials, running the native CLI, or using the network, and an invalid configuration offers nothing. Corrupt contents are detected at startup. A first argument that starts with `-` completes the [own options](#own-options) instead. After `-i`, `--info` or `--account-info`, and `claude-as --label` or `--set-label`, the next argument completes account names the same way, in zsh in the group `Codex accounts` or `Claude accounts`; nothing else follows an own option. The completions call `--list-accounts` and `--account-labels`, the spellings every release from 0.3.0 on accepts, so a shell opened before an update or after a rollback keeps completing. Before `NAME`, `--reserve-5h` and `--reserve-weekly` complete their values (`off` and every tenth percentage, then every whole percentage that matches what is typed) and then the remaining flag or the account names. After `NAME`, later arguments first complete the supported scope, then delegate to existing native completion when available; Bash hands the native completion the command line from `NAME` on, with the cursor, the current and the previous word adjusted to it.
+`install.sh` links the zsh completions into `PREFIX/share/zsh/site-functions`, which must be on `fpath` before `compinit` runs (with oh-my-zsh, before it is sourced; the installer prints the line), and the Bash completions into the bash-completion user directory, `${BASH_COMPLETION_USER_DIR:-${XDG_DATA_HOME:-~/.local/share}/bash-completion}/completions`, where bash-completion autoloads them. For the first argument Bash runs `codex-as --list-accounts` or `claude-as --list-accounts` and zsh `--account-labels`, which adds each account's email or label as its description, so the launchers must be on `PATH`; the listing enumerates only safe filenames and metadata, without reading credentials, running the native CLI, or using the network, and an invalid configuration offers nothing. Corrupt contents are detected at startup. A first argument that starts with `-` completes the [own options](#own-options) instead. After `-i`, `--info` or `--account-info`, and `claude-as --label` or `--set-label`, the next argument completes account names the same way, in zsh in the group `Codex accounts` or `Claude accounts`. `codex-as --start-window` also completes accounts, followed only by the optional `--dry-run`. The completions call `--list-accounts` and `--account-labels`, the spellings every release from 0.3.0 on accepts, so a shell opened before an update or after a rollback keeps completing. Before `NAME`, `--reserve-5h` and `--reserve-weekly` complete their values (`off` and every tenth percentage, then every whole percentage that matches what is typed) and then the remaining flag or the account names. In an ordinary launch, later arguments first complete the supported scope, then delegate to existing native completion when available; Bash hands the native completion the command line from `NAME` on, with the cursor, the current and the previous word adjusted to it.
 
 fzf-tab, when present, uses the same candidates; normal Tab works without fzf. New terminals load the new completions; nothing appends source or PATH lines to rc files. Installation only creates links and triggers no real initialization, login, or model requests.
 
@@ -351,6 +411,7 @@ tests/codex-as.sh
 tests/account-enrollment.sh
 tests/config.sh
 tests/account-info.sh
+tests/window.sh
 tests/standalone-e2e.sh
 tests/reserves.sh tests/reserve-completion.sh
 tests/guard.sh tests/claude-guard.sh tests/codex-guard.sh

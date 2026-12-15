@@ -2,7 +2,7 @@
 
 Public API (load this file by path; it is never on sys.path):
 
-    directory(config, create=False, name="accounts") -> Path
+    directory(config, create=False, name="accounts", *, check=False) -> Path
         config.state_dir / NAME: "accounts" for the metadata below, "guard"
         for the usage reserve guard's launch state (guard_launch.py) and each
         Codex account's attested usage. With create, makes it 0700 (and its
@@ -10,7 +10,8 @@ Public API (load this file by path; it is never on sys.path):
         real 0700 directory whose parent
         other users cannot change: owned by this user or root, no other
         write, and group write only by the user's private group without an
-        access ACL (config.py's rule). Either way it raises ValueError when
+        access ACL (config.py's rule). With check alone it validates an existing
+        directory without creating it. Either way it raises ValueError when
         it is config.secrets_dir, also through a link (its files carry the
         Codex credentials' names), or when NAME is not one path component.
     read(path) -> dict | None
@@ -117,7 +118,7 @@ def _others_can_write(info, path):
         return True
 
 
-def directory(config, create=False, name="accounts"):
+def directory(config, create=False, name="accounts", *, check=False):
     if not isinstance(name, str) or name in ("", ".", "..") or "/" in name or "\0" in name:
         raise ValueError(f"{name!r} is not a directory name.")
     path = config.state_dir / name
@@ -129,7 +130,7 @@ def directory(config, create=False, name="accounts"):
         aliased = False
     if aliased:
         raise ValueError(f"{path}: must not be the secrets directory.")
-    if not create:
+    if not (create or check):
         return path
     uid = os.getuid()
     parent, info = path.parent.lstat(), path.lstat()

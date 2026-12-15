@@ -109,11 +109,11 @@ repos:
         pass_filenames: false
         files: ^(lib/coding-agent-kit/(config|reserve)\.py|tests/(reserves\.sh|test_reserves\.py))$
       - id: codex-window
-        name: Codex window timing and duplicate suppression
+        name: Codex window timing, duplicate suppression and guarded requests
         entry: tests/window.sh
         language: script
         pass_filenames: false
-        files: ^(lib/(codex-as/(window|usage)|coding-agent-kit/accounts)\.py|tests/(window\.sh|test_window\.py))$
+        files: ^(bin/codex-as|lib/(codex-as|coding-agent-kit)/.*|tests/(window\.sh|test_window(_start)?\.py|test_codex_guard\.py))$
       - id: guard
         name: usage reserve guard (in process, and its hook commands)
         entry: tests/guard.sh

@@ -132,6 +132,17 @@ class Claims(unittest.TestCase):
         self.assertFalse(window.claim(accounts, self.directory, TAG, {}))
         self.assertEqual(list(self.directory.iterdir()), [])
 
+    def test_failed_replacement_preserves_the_previous_attempt_and_releases_the_lock(self):
+        self.assertTrue(window.claim(accounts, self.directory, TAG, self.due))
+        later = {"weekly": NOW + 604800}
+        files = set(self.directory.iterdir())
+        with patch.object(os, "replace", side_effect=OSError("disk full")):
+            with self.assertRaises(OSError):
+                window.claim(accounts, self.directory, TAG, later)
+        self.assertEqual(set(self.directory.iterdir()), files)
+        self.assertEqual(window.attempts(accounts, self.directory, TAG), self.due)
+        self.assertTrue(window.claim(accounts, self.directory, TAG, later))
+
     def test_owner_scope_replay_jitter_and_later_cycles(self):
         self.assertTrue(window.claim(accounts, self.directory, TAG, self.due))
         for reset in (NOW - 604800, NOW, NOW + 120):

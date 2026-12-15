@@ -15,7 +15,7 @@ supported.
 
 ```
 bin/codex-as, bin/claude-as      launchers (Bash, POSIX sh)
-lib/codex-as/*.py                codex-as modules: launch, check, layout, handoff, usage
+lib/codex-as/*.py                codex-as modules: launch, check, layout, handoff, usage, window
 lib/claude-as/*.py               claude-as module: launch
 lib/coding-agent-kit/config.py   the configuration loader both launchers share
 lib/coding-agent-kit/accounts.py the account metadata cache both launchers share
@@ -78,7 +78,8 @@ The command-line surface is public too, guarded by the suites rather than
 `contract.sh`: the help text; the own options, only as the first argument
 and by exact match, in every spelling, aliases included, which no release drops:
 `-h`/`--help`, `-V`/`-v`/`--version`, `-l`/`--list`/`--list-accounts`, `--labels`/`--account-labels`,
-`-i`/`--info`/`--account-info NAME`, `claude-as --label`/`--set-label`
+`-i`/`--info`/`--account-info NAME`, `codex-as --start-window NAME [--dry-run]`,
+`claude-as --label`/`--set-label`
 and `--show-config`, with their outputs and exit codes (`--version` prints
 `coding-agent-kit X.Y.Z (FORM)`, FORM being `managed vX.Y.Z, channel X.Y`,
 `managed main-COMMIT, channel main` (full Git object ID), `checkout ROOT`,
@@ -150,6 +151,9 @@ The kit runs on what a host already has and stays small enough to audit.
 - Managed install with `install.sh --managed --channel main` or `--channel MAJOR.MINOR`. Update with `"${XDG_DATA_HOME:-$HOME/.local/share}/coding-agent-kit/current/install.sh" --update` and remove with `--uninstall [--purge]`.
 - Run the tests: `./tests/run.sh` (CI: `--ci`)
 - Run one suite: `tests/config.sh`, `tests/codex-as.sh`, `tests/account-enrollment.sh`, `tests/account-info.sh`, `tests/standalone-e2e.sh`, `tests/managed-install.sh`, `tests/contract.sh`; usage reserves: `tests/reserves.sh`, `tests/guard.sh`, `tests/claude-guard.sh`, `tests/codex-guard.sh`, `tests/reserve-completion.sh`
+- Check Codex window starts offline with `tests/window.sh`. Only the
+  explicit `--start-window` command can initiate a request for a configured
+  window. Keep previews offline and preserve the guard and per-login claim.
 - Run checks: `pre-commit run --all-files`
 
 ## Verification

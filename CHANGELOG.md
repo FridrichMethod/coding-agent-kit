@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.12.0
+
+- `codex-as --start-window NAME` can send a small, quota-consuming request
+  after an observed reset. Opt in by account and window in
+  [configuration](docs/configuration.md#codex-window-starts). Weekly and
+  five-hour starts both default to off. `--dry-run` previews the decision
+  offline. The kit installs no scheduler.
+- The command uses the existing reserve guard, coalesces due windows and
+  records each attempt per login before requesting a reply. It checks the
+  reply and the saved reset times. An uncertain outcome leaves the attempt
+  recorded to avoid duplicate requests. See the
+  [setup guide](docs/account-launchers.md#starting-a-codex-usage-window).
+- Bash and zsh complete the new option, account name and `--dry-run`.
+  Manual copies of individual files need the new `lib/codex-as/window.py`
+  module for this command. Existing command syntax and defaults are unchanged.
+
 ## 0.11.0
 
 - Managed installs accept `--channel main` to follow the latest commit on

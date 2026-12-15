@@ -5,6 +5,7 @@ import importlib.util
 import os
 from pathlib import Path
 import stat
+import time
 
 
 spec = importlib.util.spec_from_file_location("codex_as_window_usage",
@@ -125,3 +126,99 @@ def claim(metadata, directory, tag, due):
         return metadata.write(path, {"owner": tag, "attempted": prior | due})
     finally:
         os.close(fd)
+
+
+class Start:
+    """One check of one account. Only a due, unclaimed reset reaches the guarded launcher."""
+
+    def __init__(self, config, account, metadata, reserve):
+        self.config, self.account = config, account
+        self.metadata, self.reserve = metadata, reserve
+        self.enabled = config.start_windows(account)
+        self.policy = reserve.resolve("codex-as", account, reserve.Overrides(), config.usage_reserve)
+        self.owner = None
+        self.due = {}
+
+    def labels(self, windows):
+        return ", ".join(self.reserve.LABELS[name] for name in windows)
+
+    def snapshot(self):
+        """Use only the guard's login-bound usage, including updates from an open session."""
+        try:
+            self.directory = self.metadata.directory(self.config, name="guard", check=True)
+        except FileNotFoundError:
+            return None
+        record = self.metadata.read(self.directory / f"codex-usage-{self.account}.json")
+        if record is None:
+            return None
+        owner = record.get("owner")
+        if not isinstance(owner, str) or not usage.OWNER.fullmatch(owner) or self.owner not in (None, owner):
+            raise ValueError(f"{self.account}: missing or changed login in guarded usage.")
+        self.owner = owner
+        return record.get("usage")
+
+    def plan(self, now):
+        """Next trigger, windows available now, and an offline explanation for --dry-run."""
+        if not self.enabled:
+            return None, {}, "disabled"
+        if self.policy.off:
+            raise ValueError(f"{self.account}: configure a usage reserve before starting a window.")
+        sample = self.snapshot()
+        resets = read_resets(sample, now)
+        if resets.keys().isdisjoint(self.enabled):
+            return None, {}, f"no guarded reset for {self.labels(self.enabled)}. Run codex-as {self.account} first."
+        reserves = self.policy.enabled()
+        if any(reserves.get(name) == 100 for name in resets):
+            return None, {}, "a 100% reserve prevents an unattended request"
+        prior = attempts(self.metadata, self.directory, self.owner)
+        trigger, due = next_start(self.enabled, resets, prior, now)
+        if trigger is None:
+            return None, {}, "already attempted or stale. Use a normal guarded session for a fresh reading."
+        if not due:
+            return trigger, {}, f"{self.labels(self.enabled)} enabled. Next target at {self.reserve.timestamp(trigger)}."
+        # A different window can still be at its reserve. Wait without using up this attempt.
+        readings = (self.reserve.Reading(MINUTES[slot["window_minutes"]], slot["used_percent"], slot["resets_at"])
+                    for slot in (sample.get("primary"), sample.get("secondary"))
+                    if slot and slot.get("window_minutes") in MINUTES and slot.get("resets_at"))
+        if not self.reserve.decide(reserves, readings, now).allow:
+            return None, {}, "waiting for the other window's reserve to clear"
+        return trigger, due, f"{self.labels(due)} due. One request would use quota."
+
+    def run(self, request, *, dry_run):
+        now = time.time()
+        trigger, due, note = self.plan(now)
+        if dry_run:
+            print(f"codex-as: {self.account}: {note}")
+            return 0
+        # A once-a-minute caller can land near reset + 15 seconds without a resident helper.
+        if trigger is not None and 0 < trigger - now <= 60:
+            time.sleep(trigger - now)
+            _, due, _ = self.plan(time.time())
+        if not due:
+            return 0
+        result = request(self.config, self.account, self)
+        if result > 0:
+            raise ValueError(f"{self.account}: window start unconfirmed. Check guarded usage before continuing.")
+        return result
+
+    def claim(self, tag):
+        """Called after native preflight. Recheck the login and usage immediately before reserving this try."""
+        if tag != self.owner:
+            raise ValueError(f"{self.account}: guarded usage belongs to another login.")
+        _, due, _ = self.plan(time.time())
+        if not claim(self.metadata, self.directory, tag, due):
+            return False
+        self.due = due
+        return True
+
+    def confirm(self, tag, snapshot):
+        """Require both this run's witnessed reply and a corresponding future reading on disk."""
+        now = time.time()
+        resets = read_resets(snapshot, now)
+        if tag != self.owner or not confirmed(self.due, resets, now):
+            return False
+        if not confirmed(self.due, read_resets(self.snapshot(), now), now):
+            return False
+        times = ", ".join(f"{self.reserve.LABELS[name]} reset at {self.reserve.timestamp(resets[name])}" for name in self.due)
+        print(f"codex-as: {self.account}: confirmed {times}")
+        return True
