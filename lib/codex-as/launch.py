@@ -11,7 +11,6 @@ check that Codex ran the hooks.
 """
 
 from contextlib import nullcontext
-import fcntl
 import hashlib
 import importlib.util
 import json
@@ -144,6 +143,7 @@ class Supervision:
     def __init__(self):
         self.child, self.pending, self.late, self.previous = None, [], [], {}
         self.separate_group = False
+        self.interrupted = None
 
     def forward(self, signum, frame):
         if self.child is None:
@@ -152,6 +152,7 @@ class Supervision:
             return
         elif self.child.poll() is None:
             if self.separate_group:
+                self.interrupted = self.interrupted or signum
                 signal_group(self.child, signum)
             else:
                 self.child.send_signal(signum)
@@ -205,6 +206,9 @@ def check_version(codex, *, unattended):
     with spawn(command, None, unattended=True, stdout=subprocess.PIPE) as child:
         try:
             output, _ = child.communicate(timeout=PROBE_TIMEOUT)
+            # Even a wrapper that catches the signal and prints a valid version must not start a request.
+            if signum := SUPERVISION[-1].interrupted:
+                return -signum
             if not child.returncode:
                 guard.codex_version(output.decode())
             return child.returncode
@@ -873,7 +877,7 @@ def launch_account(config, args, reserves, attempt=None):
         with Supervision():
             return run_native([codex, *native_args], env)
     guard.preflight(account, plan, config)
-    layout = storage.Layout(guard, account, config)
+    layout = storage.Layout(guard, account, config, nonblocking=attempt is not None)
     sqlite = storage.shared_sqlite(guard, layout.root, plan.cwd, plan.profile)
     layout.root_check()
     if attempt is not None and not os.path.lexists(layout.target):
@@ -915,7 +919,7 @@ def launch_account(config, args, reserves, attempt=None):
                 enroll(layout, codex)
             if layout.prepare():
                 guard.warn(MENDED)
-            fcntl.flock(layout.fd, fcntl.LOCK_SH)
+            layout.share()
         elif not layout.auth.is_symlink():
             guard.fail("account has active clients and authentication needs repair; close all account clients first.")
         # Revalidate after EX->SH, whose conversion may release the lock briefly.

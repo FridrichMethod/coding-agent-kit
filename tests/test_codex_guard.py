@@ -877,6 +877,15 @@ import json, os, pathlib, re, signal, subprocess, sys, time, tomllib
 if os.environ.get("FAKE_REQUEST"):
     print("fabricated-sensitive native stderr", file=sys.stderr)
 if sys.argv[1:] == ["--version"]:
+    if os.environ.get("FAKE_REQUEST") and os.environ.get("FAKE_TRAP_TERM"):
+        def succeed(signum, frame):
+            pathlib.Path(os.environ["FAKE_TRAP_TERM"]).touch()
+            print("codex-cli 0.169.0")
+            sys.exit(0)
+        signal.signal(signal.SIGTERM, succeed)
+        os.kill(os.getppid(), signal.SIGTERM)
+        time.sleep(4)
+        sys.exit(1)
     if os.environ.get("FAKE_REQUEST") and os.environ.get("FAKE_PROBE_READY"):
         import fcntl
         with open(os.environ["FAKE_PROBE_READY"], "x") as lease:
@@ -1058,6 +1067,26 @@ if os.environ.get("FAKE_READY"):
 if os.environ.get("FAKE_PROBE_READY"):
     launch.PROBE_TIMEOUT = 1
 calls = []
+config = launch.settings.load()
+holder = None
+if phase := os.environ.get("FAKE_BUSY_LEASE"):
+    # Compete at the precise point where the launcher's original exclusive lock can be lost.
+    import fcntl
+    holder = (config.codex_home / "accounts/.locks/A.lock").open("r+b")
+    if phase == "downgrade":
+        prepare = launch.storage.Layout.prepare
+        def compete(layout):
+            result = prepare(layout)
+            fcntl.flock(layout.fd, fcntl.LOCK_UN)
+            fcntl.flock(holder, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return result
+        launch.storage.Layout.prepare = compete
+    else:
+        post_run = launch.post_run
+        def compete(layout, baseline):
+            fcntl.flock(holder, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return post_run(layout, baseline)
+        launch.post_run = compete
 
 class Attempt:
     def claim(self, owner):
@@ -1077,10 +1106,13 @@ class Attempt:
         return sys.argv[4] == "yes"
 
 try:
-    result = launch.start_request(launch.settings.load(), sys.argv[2], Attempt())
+    result = launch.start_request(config, sys.argv[2], Attempt())
 except (OSError, ValueError) as error:
     launch.guard.report(error)
     result = 1
+finally:
+    if holder:
+        holder.close()
 print(json.dumps(calls), flush=True)
 sys.exit(launch.exit_status(result))
 '''
@@ -1620,7 +1652,7 @@ class GuardedLaunch(unittest.TestCase):
         return [*self.head(interactive), "-c", PROMPT_HOOK, "-c", TOOL_HOOK, "-c", "features.goals=false",
                 "--disable", "goals"]
 
-    def request(self, account="A", owner=TAG, confirm=True, lines=None, on_claim=(), **env):
+    def request(self, account="A", owner=TAG, confirm=True, lines=None, on_claim=(), timeout=15, **env):
         self.record.unlink(missing_ok=True)
         if lines is None:
             lines = literal_turn(TURN_1, THREAD, 7, calls=0)
@@ -1630,7 +1662,7 @@ class GuardedLaunch(unittest.TestCase):
                                 cwd=self.cwd, text=True, capture_output=True,
                                 env=dict(self.env, TMPDIR=str(self.base), FAKE_REQUEST="1",
                                          FAKE_ROLLOUTS=json.dumps(rollouts), **env),
-                                input="caller data", start_new_session=True, timeout=15)
+                                input="caller data", start_new_session=True, timeout=timeout)
         self.assertNotIn("Traceback", result.stderr)
         self.assertNotIn("fabricated-sensitive", result.stdout + result.stderr)
         self.assertEqual(self.launches(), [])
@@ -1786,6 +1818,55 @@ class GuardedLaunch(unittest.TestCase):
         result, _ = self.request(FAKE_CONFIRM_INTERRUPT="yes")
         self.assertEqual(result.returncode, -signal.SIGTERM)
         self.assertTrue(self.record.exists())
+
+    def test_window_request_interrupted_probe_cannot_authorize_a_claim_by_exiting_zero(self):
+        self.trusted()
+        self.configure("[usage_reserve]\nfive_hour = 10\n")
+        trapped = self.base / "term"
+        result, calls = self.request(FAKE_TRAP_TERM=str(trapped))
+        self.assertTrue(trapped.exists())
+        self.assertFalse(self.record.exists())
+        self.assertEqual((result.returncode, calls), (-signal.SIGTERM, []))
+
+    def test_window_request_busy_locks_before_claim_allow_a_later_attempt(self):
+        self.trusted()
+        self.configure("[usage_reserve]\nfive_hour = 10\n")
+        self.assertEqual(self.run_codex("A", "mcp", "list").returncode, 0)
+        locks = self.root / "accounts/.locks"
+        index = self.root / "accounts/A/session_index.jsonl"
+        index.unlink()
+        index.touch(mode=0o600)  # an index copy would require a repair under both index locks
+
+        def busy(**options):
+            try:
+                result, calls = self.request(timeout=3, **options)
+            except subprocess.TimeoutExpired:
+                self.fail("the request waited for a busy lock")
+            self.assertIn("busy", result.stderr)
+            self.assertEqual((result.returncode, calls), (1, []))
+            self.assertFalse(self.record.exists())
+
+        for path in (locks / "A.lock", locks / ".layout.lock", self.root / "session_index.jsonl.lock"):
+            with self.subTest(path=path), path.open("a+b") as holder:
+                fcntl.flock(holder, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                busy()
+        with self.subTest(phase="downgrade"):
+            busy(FAKE_BUSY_LEASE="downgrade")
+        result, calls = self.request()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual([row[0] for row in calls], ["claim", "confirm"])
+
+    def test_window_request_busy_lease_after_exec_does_not_block_cleanup(self):
+        self.trusted()
+        self.configure("[usage_reserve]\nfive_hour = 10\n")
+        self.assertEqual(self.run_codex("A", "mcp", "list").returncode, 0)
+        try:
+            result, calls = self.request(timeout=3, FAKE_BUSY_LEASE="repair")
+        except subprocess.TimeoutExpired:
+            self.fail("the request waited for the post-run lease")
+        self.assertIn("busy", result.stderr)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual([row[0] for row in calls], ["claim", "confirm"])
 
     def test_without_reserves_a_launch_is_unchanged_and_passes_no_guard(self):
         inherited = dict.fromkeys(VARIABLES, "inherited")

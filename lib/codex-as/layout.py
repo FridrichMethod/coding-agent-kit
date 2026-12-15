@@ -228,8 +228,9 @@ def same_identity(left, right):
 
 
 class Layout:
-    def __init__(self, guard, account, config):
+    def __init__(self, guard, account, config, *, nonblocking=False):
         self.g = guard
+        self.nonblocking = nonblocking
         self.name = account
         self.root = config.codex_home
         self.secrets = config.secrets_dir
@@ -267,6 +268,18 @@ class Layout:
         if os.path.lexists(self.secrets):
             self.g.directory(self.secrets, private=True)
 
+    def lock(self, fd, operation):
+        """Unattended requests never wait on another client's lease or index repair."""
+        if not self.nonblocking:
+            return fcntl.flock(fd, operation)
+        try:
+            fcntl.flock(fd, operation | fcntl.LOCK_NB)
+        except BlockingIOError:
+            self.g.fail(f"{self.name}: account lock is busy.")
+
+    def share(self):
+        self.lock(self.fd, fcntl.LOCK_SH)
+
     def acquire(self):
         """Exclusive when no other client of this account runs, otherwise shared. Sets SIZE to the lease
         file's size (see arrive)."""
@@ -285,7 +298,7 @@ class Layout:
             fcntl.flock(self.fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
             return True
         except BlockingIOError:
-            fcntl.flock(self.fd, fcntl.LOCK_SH)
+            self.share()
             return False
 
     def arrive(self, alone=False):
@@ -318,7 +331,7 @@ class Layout:
             if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid()
                     or info.st_nlink != 1 or stat.S_IMODE(info.st_mode) != 0o600):
                 self.g.fail("unsafe shared layout lease; no initialization performed.")
-            fcntl.flock(fd, fcntl.LOCK_EX)
+            self.lock(fd, fcntl.LOCK_EX)
             yield
         finally:
             os.close(fd)
@@ -458,7 +471,7 @@ class Layout:
             deadline = time.monotonic() + INDEX_WAIT
             while True:
                 try:
-                    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    self.lock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
                     break
                 except BlockingIOError:
                     if time.monotonic() > deadline:
