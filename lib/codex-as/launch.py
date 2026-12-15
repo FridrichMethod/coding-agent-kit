@@ -56,7 +56,8 @@ except (OSError, ImportError, SyntaxError):
 # as the first argument and by exact match; the older spellings stay accepted.
 QUERIES = {"--list": "--list-accounts", "-l": "--list-accounts", "--labels": "--account-labels",
            "--info": "--account-info", "-i": "--account-info"}
-OPTIONS = {*QUERIES, *QUERIES.values(), "--show-config", "--start-window", "--help", "-h", "--version", "-V", "-v"}
+OPTIONS = {*QUERIES, *QUERIES.values(), "--show-config", "--start-window", "--window-plan",
+           "--help", "-h", "--version", "-V", "-v"}
 # A dash word that is safe to echo back in the hint, as bin/codex-as checks it.
 PLAIN = re.compile(r"-[A-Za-z0-9_=.,:/@+-]*")
 
@@ -804,14 +805,19 @@ def main(args):
         guard.warn(warning)
     # Only a guarded launch passes a guard on: inherited guard variables never reach a child.
     guard_launch.clear(os.environ)
-    if args and args[0] == "--start-window":
-        preview = len(args) == 3 and args[2] == "--dry-run"
-        if (len(args) != 2 and not preview) or not settings.ACCOUNT.fullmatch(args[1]):
-            guard.fail("usage: codex-as --start-window NAME [--dry-run]")
+    if args and args[0] in ("--start-window", "--window-plan"):
         try:
             window = load_module("window", "codex-as/window.py")
         except (OSError, ImportError, SyntaxError):
             guard.fail(f"incomplete install at {LIB.parent}")
+        if args[0] == "--window-plan":
+            if len(args) != 1:
+                guard.fail("usage: codex-as --window-plan")
+            print(json.dumps(window.plan_accounts(config, guard.accounts(config.secrets_dir), metadata, reserve)))
+            return 0
+        preview = len(args) == 3 and args[2] == "--dry-run"
+        if (len(args) != 2 and not preview) or not settings.ACCOUNT.fullmatch(args[1]):
+            guard.fail("usage: codex-as --start-window NAME [--dry-run]")
         return window.Start(config, args[1], metadata, reserve).run(start_request, dry_run=preview)
     # Reserve flags come before NAME; without them the arguments come back unchanged.
     reserves, args = reserve.split_flags(args)

@@ -1,14 +1,17 @@
 """Use the same isolated account and native stand-in as the Codex guard tests."""
 
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 import io
 import json
 import os
+import subprocess
+import sys
 import time
 import unittest
 from unittest.mock import patch
 
 import test_codex_guard as fixture
+from test_config import snapshot
 
 
 RESERVES = "[usage_reserve]\nfive_hour = 10\nweekly = 10\n"
@@ -28,12 +31,12 @@ class WindowStart(unittest.TestCase):
         self.now = int(time.time())
         self.path = self.kit.guard_dir / "codex-usage-A.json"
 
-    def reading(self, primary, secondary=None, owner=fixture.TAG, *, seen_at=None):
+    def reading(self, primary, secondary=None, owner=fixture.TAG, *, seen_at=None, account="A"):
         seen = self.now - 100 if seen_at is None else seen_at
         data = {"owner": owner, "usage": {"seen_at": seen, "primary": primary, "secondary": secondary},
-                "launch": "codex-as-A-1-1700000000", "rollout": "2026/10/15/rollout-2026-10-15T03-00-00-"
+                "launch": f"codex-as-{account}-1-1700000000", "rollout": "2026/10/15/rollout-2026-10-15T03-00-00-"
                 + fixture.THREAD + ".jsonl"}
-        self.kit.seed(self.path, data)
+        self.kit.seed(self.kit.guard_dir / f"codex-usage-{account}.json", data)
 
     def window_config(self):
         window = fixture.load("window_start", self.kit.kit / "lib/codex-as/window.py")
@@ -55,6 +58,108 @@ class WindowStart(unittest.TestCase):
         self.assertNotIn("alice@example.com", result.stdout + result.stderr)
         self.assertNotIn(fixture.TAG, result.stdout + result.stderr)
         return result
+
+    def assert_plan(self, **expected):
+        before = snapshot(self.kit.home)
+        guard = fixture.launch.guard
+        with (patch.dict(os.environ, self.kit.env, clear=True),
+              patch.object(time, "time", return_value=self.now) as clock,
+              patch.object(time, "sleep", side_effect=self.fail),
+              patch.object(guard, "credential", side_effect=self.fail),
+              patch.object(guard, "accounts", wraps=guard.accounts) as names,
+              patch.object(fixture.launch, "launch_account", side_effect=self.fail),
+              redirect_stdout(io.StringIO()) as output, redirect_stderr(io.StringIO()) as errors):
+            self.assertEqual(fixture.launch.main(["--window-plan"]), 0)
+        clock.assert_called_once_with()
+        names.assert_called_once_with(self.kit.home / ".secrets")
+        self.assertEqual(snapshot(self.kit.home), before)
+        self.assertEqual(errors.getvalue(), "")
+        self.assertEqual(len(output.getvalue().splitlines()), 1)
+        plan = json.loads(output.getvalue())
+        self.assertEqual(plan, {"version": 1, "accounts": {
+            name: {"state": state, "next_at": target} for name, (state, target) in expected.items()}})
+        self.assertEqual(list(plan["accounts"]), sorted(expected))
+        for item in plan["accounts"].values():
+            if item["next_at"] is not None:
+                self.assertIs(type(item["next_at"]), int)
+
+    def test_window_plan_exact_command_and_global_errors(self):
+        def invoke(*args, code=1):
+            result = subprocess.run([sys.executable, "-I", "-B", "-S", self.kit.kit / "lib/codex-as/launch.py", *args],
+                                    env=self.kit.env, cwd=self.kit.cwd, capture_output=True, text=True, timeout=10)
+            self.assertEqual(result.returncode, code, result.stderr)
+            self.assertFalse(self.kit.record.exists())
+            self.assertNotIn("Traceback", result.stderr)
+            self.assertNotIn("private-argument", result.stderr)
+            if code:
+                self.assertEqual(result.stdout, "")
+            return result.stdout
+
+        self.kit.configure("[window_start.A]\nweekly = false\n")
+        self.assertEqual(json.loads(invoke("--window-plan", code=0)), {"version": 1, "accounts": {}})
+        invoke("--window-plan", "private-argument")
+        invoke("--window-plan=private-argument")
+        invoke("--reserve-weekly", "off", "--window-plan")
+        self.kit.configure("[window_start.A]\nweekly = 1\n")
+        invoke("--window-plan")
+        self.kit.configure(RESERVES + WEEKLY)
+        (self.kit.kit / "lib/codex-as/window.py").unlink()
+        invoke("--window-plan")
+
+    def test_window_plan_one_offline_snapshot_of_only_enabled_names_isolates_errors(self):
+        names = ("A", "future", "broken", "unsafe", "unseeded", "unprotected", "missing")
+        self.kit.configure(RESERVES + '[usage_reserve.codex_accounts.unprotected]\nfive_hour = "off"\nweekly = "off"\n'
+                           + "".join(f"[window_start.{name}]\nweekly = true\n" for name in reversed(names))
+                           + "[window_start.disabled]\nweekly = false\n")
+        for name in (*names[:-1], "disabled", "extra"):
+            self.kit.credential(name, fixture.USER, fixture.WORKSPACE).write_text("not a login")
+        self.reading(slot(10080, self.now - 15))
+        self.reading(slot(10080, self.now + 1), account="future")
+        self.reading(slot(10080, self.now - 60), account="missing")
+        self.reading(slot(10080, self.now - 60), owner=fixture.TAG_B, account="broken")
+        self.kit.seed(self.kit.guard_dir / f"codex-window-{fixture.TAG_B}.json", {"private": "malformed"})
+        self.reading(slot(10080, self.now - 60), account="unsafe")
+        (self.kit.guard_dir / "codex-usage-unsafe.json").chmod(0o644)
+        self.assert_plan(A=("due", self.now), future=("waiting", self.now + 16), broken=("error", None),
+                         unsafe=("error", None), unprotected=("error", None), unseeded=("idle", None),
+                         missing=("unavailable", None))
+
+    def test_window_plan_stale_and_claimed_resets_and_one_trigger_for_both_windows(self):
+        self.kit.configure(RESERVES + WEEKLY + "five_hour = true\n")
+        self.assert_plan(A=("idle", None))
+        self.reading(slot(300, self.now - 18000), seen_at=self.now - 18001)
+        self.assert_plan(A=("idle", None))
+        self.reading(slot(300, self.now - 60), slot(10080, self.now - 1))
+        self.assert_plan(A=("due", self.now - 45))
+        self.kit.seed(self.kit.guard_dir / f"codex-window-{fixture.TAG}.json",
+                      {"owner": fixture.TAG, "attempted": {"five_hour": self.now - 60, "weekly": self.now - 121}})
+        self.assert_plan(A=("idle", None))
+        self.reading(slot(300, self.now - 60), slot(10080, self.now))
+        self.assert_plan(A=("waiting", self.now + 15))
+
+    def test_window_plan_waits_for_every_reserve_and_keeps_only_pending_targets_at_release(self):
+        weekly = slot(10080, self.now - 60)
+        self.reading(weekly, slot(300, self.now + 10, 90))
+        self.assert_plan(A=("blocked", self.now + 25))
+        window, config = self.window_config()
+        with patch.object(time, "time", return_value=self.now), patch.object(time, "sleep", side_effect=self.fail):
+            attempt = window.Start(config, "A", fixture.launch.metadata, fixture.launch.reserve)
+            self.assertEqual(attempt.run(self.fail, dry_run=False), 0)
+        self.reading(slot(10080, self.now + 500), slot(300, self.now + 10, 90))
+        self.assert_plan(A=("blocked", self.now + 515))
+        self.reading(slot(10080, self.now + 10, 90), slot(300, self.now + 50, 90))
+        self.assert_plan(A=("blocked", self.now + 65))
+        self.reading(weekly, slot(300, None, 90))
+        self.assert_plan(A=("blocked", None))
+        self.kit.configure("[usage_reserve]\nweekly = 100\n" + WEEKLY)
+        self.assert_plan(A=("blocked", None))
+        self.reading(slot(10080, self.now - 604800), seen_at=self.now - 604801)
+        self.assert_plan(A=("idle", None))
+        self.kit.configure(RESERVES + "[window_start.A]\nfive_hour = true\n")
+        self.reading(slot(300, self.now - 60), slot(10080, self.now + 17925, 90))
+        self.assert_plan(A=("blocked", None))
+        self.kit.configure(RESERVES + WEEKLY + "five_hour = true\n")
+        self.assert_plan(A=("blocked", self.now + 17940))
 
     def test_only_an_explicit_account_and_window_can_send(self):
         self.reading(slot(300, self.now - 60), slot(10080, self.now + 86400))
@@ -167,7 +272,7 @@ class WindowStart(unittest.TestCase):
         window, config = self.window_config()
         attempt = window.Start(config, "A", fixture.launch.metadata, fixture.launch.reserve)
         self.reading(slot(300, self.now - 60), slot(10080, self.now - 60))
-        self.assertTrue(attempt.plan(self.now)[1])
+        self.assertTrue(attempt.plan(self.now).due)
         self.assertTrue(attempt.claim(fixture.TAG))
         five, weekly = self.now + 7200, self.now + 86400
         witnessed = {"seen_at": self.now, "primary": slot(300, five), "secondary": slot(10080, weekly)}
