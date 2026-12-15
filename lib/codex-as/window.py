@@ -1,5 +1,6 @@
 """Codex window timing and per-login duplicate suppression."""
 
+from dataclasses import dataclass, field
 import fcntl
 import importlib.util
 import os
@@ -58,6 +59,16 @@ def next_start(enabled, resets, attempted, now):
         return trigger, {}
     # One request also starts windows that expired during the delay.
     return trigger, {name: reset for name, reset in pending.items() if reset <= now}
+
+
+def recheck(enabled, resets, attempted, blockers):
+    """The first still-usable target once every current reserve can clear."""
+    releases = [status.resets_at for status in blockers]
+    if not releases or None in releases:
+        return None
+    ready = max(releases) + DELAY
+    trigger, _ = next_start(enabled, resets, attempted, ready)
+    return max(ready, trigger) if trigger is not None else None
 
 
 def confirmed(due, resets, now):
@@ -128,6 +139,32 @@ def claim(metadata, directory, tag, due):
         os.close(fd)
 
 
+@dataclass(frozen=True)
+class Plan:
+    state: str
+    note: str = ""
+    next_at: int | None = None
+    due: dict = field(default_factory=dict)
+
+
+def plan_accounts(config, enrolled, metadata, reserve):
+    """One offline snapshot. Only account labels, states and absolute times leave the planner."""
+    now = time.time()
+    accounts = {}
+    for name, enabled in config.window_start:
+        if not enabled:
+            continue
+        if name not in enrolled:
+            plan = Plan("unavailable")
+        else:
+            try:
+                plan = Start(config, name, metadata, reserve).plan(now, schedule=True)
+            except (OSError, ValueError):
+                plan = Plan("error")
+        accounts[name] = {"state": plan.state, "next_at": plan.next_at}
+    return {"version": 1, "accounts": accounts}
+
+
 class Start:
     """One check of one account. Only a due, unclaimed reset reaches the guarded launcher."""
 
@@ -157,45 +194,49 @@ class Start:
         self.owner = owner
         return record.get("usage")
 
-    def plan(self, now):
-        """Next trigger, windows available now, and an offline explanation for --dry-run."""
+    def plan(self, now, *, schedule=False):
+        """Next check, windows available now, and an offline explanation for --dry-run."""
         if not self.enabled:
-            return None, {}, "disabled"
+            return Plan("idle", "disabled")
         if self.policy.off:
             raise ValueError(f"{self.account}: configure a usage reserve before starting a window.")
         sample = self.snapshot()
         resets = read_resets(sample, now)
         if resets.keys().isdisjoint(self.enabled):
-            return None, {}, f"no guarded reset for {self.labels(self.enabled)}. Run codex-as {self.account} first."
+            return Plan("idle", f"no guarded reset for {self.labels(self.enabled)}. Run codex-as {self.account} first.")
+        prior = attempts(self.metadata, self.directory, self.owner)
+        trigger, due = next_start(self.enabled, resets, prior, now)
+        if trigger is None:
+            return Plan("idle", "already attempted or stale. Use a normal guarded session for a fresh reading.")
         reserves = self.policy.enabled()
         # A missing reset cannot trigger a start, but its usage still counts as current.
         readings = [self.reserve.Reading(MINUTES[slot["window_minutes"]], slot["used_percent"], slot.get("resets_at"))
                     for slot in (sample.get("primary"), sample.get("secondary"))
                     if slot and slot.get("window_minutes") in MINUTES]
         if any(reserves.get(reading.window) == 100 for reading in readings):
-            return None, {}, "a 100% reserve prevents an unattended request"
-        prior = attempts(self.metadata, self.directory, self.owner)
-        trigger, due = next_start(self.enabled, resets, prior, now)
-        if trigger is None:
-            return None, {}, "already attempted or stale. Use a normal guarded session for a fresh reading."
+            return Plan("blocked", "a 100% reserve prevents an unattended request")
+        # A scheduler needs to know about blockers even before the trigger. A manual start can
+        # still wait briefly for the trigger and check the reserves then.
+        if due or schedule:
+            decision = self.reserve.decide(reserves, readings, now)
+            if not decision.allow:
+                return Plan("blocked", "waiting for the other window's reserve to clear",
+                            recheck(self.enabled, resets, prior, decision.windows))
         if not due:
-            return trigger, {}, f"{self.labels(self.enabled)} enabled. Next target at {self.reserve.timestamp(trigger)}."
-        # A different window can still be at its reserve. Wait without using up this attempt.
-        if not self.reserve.decide(reserves, readings, now).allow:
-            return None, {}, "waiting for the other window's reserve to clear"
-        return trigger, due, f"{self.labels(due)} due. One request would use quota."
+            note = f"{self.labels(self.enabled)} enabled. Next target at {self.reserve.timestamp(trigger)}."
+            return Plan("waiting", note, trigger)
+        return Plan("due", f"{self.labels(due)} due. One request would use quota.", trigger, due)
 
     def run(self, request, *, dry_run):
         now = time.time()
-        trigger, due, note = self.plan(now)
+        plan = self.plan(now)
         if dry_run:
-            print(f"codex-as: {self.account}: {note}")
+            print(f"codex-as: {self.account}: {plan.note}")
             return 0
-        # A once-a-minute caller can land near reset + 15 seconds without a resident helper.
-        if trigger is not None and 0 < trigger - now <= 60:
-            time.sleep(trigger - now)
-            _, due, _ = self.plan(time.time())
-        if not due:
+        if plan.state == "waiting" and 0 < plan.next_at - now <= 60:
+            time.sleep(plan.next_at - now)
+            plan = self.plan(time.time())
+        if not plan.due:
             return 0
         result = request(self.config, self.account, self)
         if result > 0:
@@ -206,7 +247,7 @@ class Start:
         """Called after native preflight. Recheck the login and usage immediately before reserving this try."""
         if tag != self.owner:
             raise ValueError(f"{self.account}: guarded usage belongs to another login.")
-        _, due, _ = self.plan(time.time())
+        due = self.plan(time.time()).due
         if not claim(self.metadata, self.directory, tag, due):
             return False
         self.due = due
