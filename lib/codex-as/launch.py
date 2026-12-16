@@ -816,6 +816,8 @@ def windows(mode, account=None):
     if account is not None:
         config = configuration()
         start = window_module("window").Start(config, account, metadata, reserve)
+        if start.enabled and account not in guard.accounts(config.secrets_dir):
+            guard.fail(f"{account}: unavailable")
         return start.run(start_request, dry_run=mode is None)
     if mode == "--json":
         config = configuration()

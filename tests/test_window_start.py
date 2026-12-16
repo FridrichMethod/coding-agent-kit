@@ -128,6 +128,18 @@ class WindowStart(unittest.TestCase):
                          unsafe=("error", None), unprotected=("error", None), unseeded=("idle", None),
                          missing=("unavailable", None))
 
+    def test_missing_enrollment_cannot_look_due_in_a_named_check(self):
+        self.kit.trusted()
+        self.reading(slot(10080, self.now - 60))
+        (self.kit.home / ".secrets/codex-A.json").unlink()
+        before = snapshot(self.kit.home)
+        self.assert_plan(A=("unavailable", None))
+        for preview in (True, False):
+            result = self.check(preview=preview, code=1)
+            self.assertIn("A: unavailable", result.stderr)
+            self.assertFalse(result.stdout)
+        self.assertEqual(snapshot(self.kit.home), before)
+
     def test_window_plan_stale_and_claimed_resets_and_one_trigger_for_both_windows(self):
         self.kit.configure(RESERVES + WEEKLY + "five_hour = true\n")
         self.assert_plan(A=("idle", None))
