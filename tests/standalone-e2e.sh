@@ -291,50 +291,46 @@ run show-claude claude-as --show-config
 expect show-claude 0 "config = $H/.config/coding-agent-kit/config.toml (not found; defaults)
 claude = claude ($FAKES/claude)
 secrets_dir = $H/.secrets"
-run list-codex codex-as --list-accounts
+run list-codex codex-as --list
 expect list-codex 0 A
-run list-claude claude-as --list-accounts
+run list-claude claude-as --list
 expect list-claude 0 work
 # Account metadata through the installed links: offline, from the state
 # directory only, which a query never creates.
 BEFORE="$(snapshot "$H")"
-run labels-codex codex-as --account-labels
+run labels-codex codex-as --labels
 expect labels-codex 0 A
-run labels-claude claude-as --account-labels
+run labels-claude claude-as --labels
 expect labels-claude 0 work
-run info-codex codex-as --account-info A
+run info-codex codex-as --info A
 expect info-codex 0 "A (Codex)
 email   not recorded yet
 plan    not recorded yet
 usage   not recorded yet"
-run info-claude claude-as --account-info work
+run info-claude claude-as --info work
 expect info-claude 0 "work (Claude)
 label   not set (claude-as --label work LABEL)
 usage   not recorded yet"
-run info-missing codex-as --account-info B
+run info-missing codex-as --info B
 expect info-missing 1 '' 'codex-as: no account B.'
-run window-preview codex-as --start-window A --dry-run
+run window-preview codex-as --windows A
 expect window-preview 0 'codex-as: A: disabled'
-run window-disabled codex-as --start-window A
+run window-disabled codex-as --windows --now A
 expect window-disabled 0 ''
 run windows-preview codex-as --windows
 expect windows-preview 0 ''
 run windows-plan codex-as --windows --plan
 expect windows-plan 0 'No known target'
-# The 0.7 names and short forms answer as the older spellings do: the
-# same exit status and the same bytes as the run named on the left.
-for pair in 'list -l' 'list --list' 'labels --labels' 'info -i' 'info --info'; do
-    for tool in codex-as claude-as; do
-        older="${pair%% *}-${tool%-as}"
-        args=("${pair#* }")
-        if [[ "$older" == info-* ]]; then
-            [[ "$tool" == codex-as ]] && args+=(A) || args+=(work)
-        fi
-        run "alias-$tool${args[0]}" "$tool" "${args[@]}"
-        [[ "$rc" == 0 ]] && cmp -s "$OUT/alias-$tool${args[0]}.out" "$OUT/$older.out" &&
-            cmp -s "$OUT/alias-$tool${args[0]}.err" "$OUT/$older.err" ||
-            die "$tool ${args[*]} differs from its older spelling"
-    done
+run windows-json codex-as --windows --json
+expect windows-json 0 '{"version": 1, "accounts": {}}'
+for tool in codex-as claude-as; do
+    name=A
+    [[ "$tool" == codex-as ]] || name=work
+    run "short-list-$tool" "$tool" -l
+    expect "short-list-$tool" 0 "$name"
+    run "short-info-$tool" "$tool" -i "$name"
+    [[ "$rc" == 0 ]] && cmp -s "$OUT/short-info-$tool.out" "$OUT/info-${tool%-as}.out" &&
+        [[ ! -s "$OUT/short-info-$tool.err" ]] || die "$tool -i differs from --info"
 done
 [[ "$(snapshot "$H")" == "$BEFORE" && ! -s "$RECORD" ]] || die 'a query or disabled window start wrote to HOME or started a CLI'
 completions A work
@@ -380,9 +376,9 @@ run show-claude-file claude-as --show-config
 expect show-claude-file 0 "config = $H/.config/coding-agent-kit/config.toml (found)
 claude = $ALT/claude-alt ($ALT/claude-alt)
 secrets_dir = $H/vault"
-run list-codex-file codex-as --list-accounts
+run list-codex-file codex-as --list
 expect list-codex-file 0 Z
-run list-claude-file claude-as --list-accounts
+run list-claude-file claude-as --list
 expect list-claude-file 0 vault
 completions Z vault
 : >"$RECORD"
@@ -405,7 +401,7 @@ expect show-codex-xdg 0 "config = $TMP/xdg/coding-agent-kit/config.toml (found)
 codex = codex ($FAKES/codex)
 codex_home = $H/.codex
 secrets_dir = $H/vault"
-run list-claude-xdg XDG_CONFIG_HOME="$TMP/xdg" claude-as --list-accounts
+run list-claude-xdg XDG_CONFIG_HOME="$TMP/xdg" claude-as --list
 expect list-claude-xdg 0 vault
 run show-codex-explicit XDG_CONFIG_HOME="$TMP/xdg" CODING_AGENT_KIT_CONFIG="$TMP/explicit config.toml" \
     codex-as --show-config

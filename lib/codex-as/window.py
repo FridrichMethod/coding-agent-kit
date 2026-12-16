@@ -2,19 +2,14 @@
 
 from dataclasses import dataclass, field
 import fcntl
-import importlib.util
 import os
 from pathlib import Path
 import stat
 import time
+from types import ModuleType
 
 
-# launch.py supplies its existing usage module. Standalone imports load the sibling.
-if "usage" not in globals():
-    spec = importlib.util.spec_from_file_location("codex_as_window_usage", Path(__file__).resolve().with_name("usage.py"))
-    usage = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(usage)
-
+usage: ModuleType  # Supplied by launch.window_module before loading this file.
 SECONDS = {name: minutes * 60 for minutes, name in usage.WINDOW_NAMES.items()}
 DELAY = 15
 
@@ -142,7 +137,7 @@ def plan_accounts(config, enrolled, metadata, reserve):
             plan = Plan("unavailable")
         else:
             try:
-                plan = Start(config, name, metadata, reserve).plan(now, schedule=True)
+                plan = Start(config, name, metadata, reserve).plan(now)
             except (OSError, ValueError):
                 plan = Plan("error")
         accounts[name] = {"state": plan.state, "next_at": plan.next_at}
@@ -178,8 +173,8 @@ class Start:
         self.owner = owner
         return record.get("usage")
 
-    def plan(self, now, *, schedule=False):
-        """Next check, windows available now, and an offline explanation for --dry-run."""
+    def plan(self, now):
+        """One eligibility decision for previews, manual starts and scheduled checks."""
         if not self.enabled:
             return Plan("idle", "disabled")
         if self.policy.off:
@@ -198,27 +193,20 @@ class Start:
                     for name, slot in windows.items()]
         if any(reserves.get(reading.window) == 100 for reading in readings):
             return Plan("blocked", "a 100% reserve prevents an unattended request")
-        # A scheduler needs to know about blockers even before the trigger. A manual start can
-        # still wait briefly for the trigger and check the reserves then.
-        if due or schedule:
-            decision = self.reserve.decide(reserves, readings, now)
-            if not decision.allow:
-                return Plan("blocked", "waiting for the other window's reserve to clear",
-                            recheck(self.enabled, resets, prior, decision.windows))
+        decision = self.reserve.decide(reserves, readings, now)
+        if not decision.allow:
+            return Plan("blocked", "waiting for a usage reserve to clear",
+                        recheck(self.enabled, resets, prior, decision.windows))
         if not due:
             note = f"{self.labels(self.enabled)} enabled. Next target at {self.reserve.timestamp(trigger)}."
             return Plan("waiting", note, trigger)
         return Plan("due", f"{self.labels(due)} due. One request would use quota.", trigger, due)
 
     def run(self, request, *, dry_run):
-        now = time.time()
-        plan = self.plan(now)
+        plan = self.plan(time.time())
         if dry_run:
             print(f"codex-as: {self.account}: {plan.note}")
             return 0
-        if plan.state == "waiting" and 0 < plan.next_at - now <= 60:
-            time.sleep(plan.next_at - now)
-            plan = self.plan(time.time())
         if not plan.due:
             return 0
         result = request(self.config, self.account, self)

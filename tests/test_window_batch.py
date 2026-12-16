@@ -34,7 +34,7 @@ class WindowBatch(unittest.TestCase):
         snapshot = Mock(return_value=plan(work=("due", 1), away=("waiting", 10), paused=("blocked", 5),
                                           idle=("idle", None), missing=("unavailable", None), bad=("error", None)))
         with patch.object(subprocess, "Popen", side_effect=self.fail):
-            self.assertEqual(reconcile(snapshot, self.launcher, mode="--dry-run"), (1, True))
+            self.assertEqual(reconcile(snapshot, self.launcher, mode=None), (1, True))
         snapshot.assert_called_once_with()
         rows = self.output.getvalue().splitlines()
         self.assertEqual(len(rows), 6)
@@ -73,7 +73,7 @@ class WindowBatch(unittest.TestCase):
                 self.assertEqual(reconcile(snapshot, self.launcher, mode=mode), (20, True))
             self.assertEqual(snapshot.call_count, 2)
             start.assert_called_once()
-            self.assertEqual(start.call_args.args[0], [self.launcher, "--start-window", "a"])
+            self.assertEqual(start.call_args.args[0], [self.launcher, "--windows", "--now", "a"])
             self.assertEqual(start.call_args.kwargs["stdin"], subprocess.DEVNULL)
             for stream in ("stdout", "stderr"):
                 self.assertEqual(start.call_args.kwargs.get(stream), subprocess.DEVNULL if mode == "--event" else None)
@@ -93,7 +93,7 @@ class WindowBatch(unittest.TestCase):
 
     def test_one_failed_child_preserves_a_siblings_new_deadline(self):
         snapshot = Mock(side_effect=[plan(a=("due", 1), b=("due", 2)), plan(a=("due", 1), b=("waiting", 99))])
-        self.launcher.write_text("#!/bin/sh\n[ \"$2\" = b ]\n")
+        self.launcher.write_text("#!/bin/sh\n[ \"$3\" = b ]\n")
         self.launcher.chmod(0o700)
         self.assertEqual(reconcile(snapshot, self.launcher, mode="--event"), (99, True))
         self.assertIn(": a:", self.errors.getvalue())
@@ -109,9 +109,9 @@ class WindowBatch(unittest.TestCase):
 
     def test_concurrent_starts_are_cancelled_and_reaped_before_batch_exit(self):
         self.launcher.write_text("""#!/bin/bash
-[[ $# == 2 && $1 == --start-window ]] || exit 98
-trap 'touch "$HOME/done-$2"; exit 0' TERM
-touch "$HOME/ready-$2"
+[[ $# == 3 && $1 == --windows && $2 == --now ]] || exit 98
+trap 'touch "$HOME/done-$3"; exit 0' TERM
+touch "$HOME/ready-$3"
 while :; do sleep 0.03; done
 """)
         self.launcher.chmod(0o700)

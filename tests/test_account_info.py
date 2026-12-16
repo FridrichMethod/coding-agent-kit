@@ -1830,7 +1830,7 @@ if sys.argv[1:] == ["--version"]:
     sys.exit(0)
 home = pathlib.Path(os.environ["CODEX_HOME"])
 if os.environ.get("FAKE_PROBE"):
-    # What --account-info could show while this session runs.
+    # What --info could show while this session runs.
     state = pathlib.Path(os.environ["HOME"]) / ".local/state/coding-agent-kit/accounts/codex-A.json"
     pathlib.Path(os.environ["FAKE_PROBE"]).write_text(state.read_text() if state.exists() else "absent")
 for item in json.loads(os.environ.get("FAKE_ROLLOUTS", "[]")):
@@ -2008,7 +2008,7 @@ class CodexLaunch(unittest.TestCase):
         self.assertEqual((secrets / "codex-A.json").read_bytes(), before)
         # The same directory through a linked ancestor: the launch goes on and writes nothing there.
         (self.home / "st").symlink_to("x")
-        for args, code in ((("A", "exec", "hello"), 0), (("--account-info", "A"), 1)):
+        for args, code in ((("A", "exec", "hello"), 0), (("--info", "A"), 1)):
             with self.subTest(args=args):
                 result = self.run_codex(*args, env={"XDG_STATE_HOME": str(self.home / "st")})
                 self.assertEqual(result.returncode, code, result.stderr)
@@ -2051,7 +2051,7 @@ class Remember(unittest.TestCase):
         return json.loads((self.config.state_dir / "accounts/codex-A.json").read_text())
 
     def test_window_events_rearm_the_planner_after_an_invalid_reading(self):
-        window = load("kit_window_for_events", "lib/codex-as/window.py")
+        window = self.launch.window_module("window")
         config = self.config
         config.window_start = (("A", ("five_hour",)),)
         config.start_windows = dict(config.window_start).__getitem__

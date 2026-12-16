@@ -4,7 +4,7 @@
 
 # The kit release of this launcher; tests/test_config.py checks it against
 # the first heading of CHANGELOG.md.
-_codex_as_version=0.14.0
+_codex_as_version=0.15.0
 
 # Native Codex gets the caller's umask, variables, cwd and options; the Python
 # launcher writes its own files under umask 077.
@@ -122,11 +122,9 @@ if [ "$#" -eq 0 ] || [ "$1" = --help ] || [ "$1" = -h ]; then
         'Own options, only as the first argument (codex options go after NAME):' \
         '  -l, --list: the account names; --labels: NAME<TAB>email lines for completion;' \
         '  -i, --info NAME: last-seen email, plan and usage of a run of NAME (offline, no credential read);' \
-        '  --window-plan prints window states and next start times for configured accounts as JSON offline.' \
-        '  --start-window NAME [--dry-run] starts a weekly or 5-hour window only when opted in and due.' \
-        '    It sends one tiny request that consumes quota. --dry-run previews offline.' \
-        '  --windows [--dry-run|--now|--plan|--enable|--disable|--status] checks configured accounts.' \
-        '    Preview offline by default. --plan shows the next check. --now and --enable can consume quota.' \
+        '  --windows [NAME] previews weekly or 5-hour starts offline for all configured accounts or one.' \
+        '    --windows --json prints all states as JSON. --windows --plan shows the next check.' \
+        '    --windows --now [NAME] starts due windows. --now and --enable can consume quota.' \
         '    On Linux, --enable and --disable control systemd checks. --status shows the user schedule.' \
         '  -h, --help: this help; -V, -v, --version: the kit version (NAME --version prints the Codex version).' \
         'Usage reserves, only before NAME: --reserve-5h V, --reserve-weekly V (V 0 to 100, or off) keep that' \
@@ -146,10 +144,8 @@ if [ "$#" -eq 1 ] && { [ "$1" = --version ] || [ "$1" = -V ] || [ "$1" = -v ]; }
 fi
 _codex_as_locate || exit 1
 
-# The launcher's own metadata queries: --list (-l, --list-accounts), --labels
-# (--account-labels), --show-config and --window-plan alone, and --info (-i,
-# --account-info) NAME. These, --windows and --start-window count only
-# as the first argument by exact match. No account name starts with -.
+# The launcher's own options count only as the first argument by exact
+# match. No account name starts with -.
 # Native options go after NAME. Any other plain dash word in argument 1 gets
 # that hint, which echoes only the part before the first = (a value, maybe a
 # secret, can follow it), and none that holds sk- or names an own option.
@@ -158,17 +154,11 @@ case $_codex_as_name in
     --reserve-5h | --reserve-weekly | --reserve-5h=* | --reserve-weekly=*)
         _codex_as_name=reserve # the Python launcher takes the reserve flags and checks NAME
         ;;
-    --list | -l | --list-accounts | --labels | --account-labels | --show-config)
+    --list | -l | --labels | --show-config)
         [ "$#" -ne 1 ] || _codex_as_name=query
         ;;
-    --info | -i | --account-info)
+    --info | -i)
         [ "$#" -ne 2 ] || _codex_as_name=$2
-        ;;
-    --window-plan | --window-plan=*)
-        # Bash may inherit nocasematch. Only the exact standalone query is valid.
-        if [ "$1" = --window-plan ] && [ "$#" -eq 1 ]; then
-            _codex_as_name=query
-        fi
         ;;
     --window-event | --window-signal)
         # Private service entry points follow the same installed link across updates.
@@ -178,32 +168,26 @@ case $_codex_as_name in
         fi
         ;;
     --windows | --windows=*)
+        # Keep actions and account names exact even if Bash inherited nocasematch.
         shopt -u nocasematch
-        if [ "$1" != --windows ] || [ "$#" -gt 2 ] ||
-            [[ $# == 2 && ! $2 =~ ^--(dry-run|now|plan|enable|disable|status)$ ]]; then
-            _codex_as_message 31 2 'codex-as: expected --windows [--dry-run|--now|--plan|--enable|--disable|--status].'
+        if [ "$1" != --windows ] || [ "$#" -gt 3 ] ||
+            { [ "$#" -eq 3 ] && [ "$2" != --now ]; }; then
+            _codex_as_message 31 2 'codex-as: expected --windows [NAME|--now [NAME]|--json|--plan|--enable|--disable|--status].'
             exit 2
         fi
-        _codex_as_name=windows
-        ;;
-    --start-window | --start-window=*)
-        # The case pattern can inherit nocasematch. Require exact spelling before a request can use quota.
-        if [ "$1" != --start-window ] || [ "$#" -lt 2 ] || [ "$#" -gt 3 ] ||
-            { [ "$#" -eq 3 ] && [ "$3" != --dry-run ]; }; then
-            _codex_as_message 31 2 'codex-as: expected --start-window NAME [--dry-run].'
-            exit 2
-        fi
-        # Keep the account check below ASCII-only even when a UTF-8 locale folds other letters to ASCII.
-        shopt -u nocasematch
-        _codex_as_name=$2
+        case $#:${2-} in
+            1: | 2:--now | 2:--json | 2:--plan | 2:--enable | 2:--disable | 2:--status) _codex_as_name=windows ;;
+            2:*) _codex_as_name=$2 ;;
+            3:--now) _codex_as_name=$3 ;;
+        esac
         ;;
     --version | -V | -v) ;; # alone above; with arguments an invalid name
     -*[!abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_=.,:/@+-]*) ;;
     -*)
         _codex_as_word=${1%%=*}
         case $_codex_as_word in
-            *[sS][kK]-* | --list | -l | --list-accounts | --labels | --account-labels | --show-config) ;;
-            --info | -i | --account-info | --version | -V | -v | --help | -h) ;;
+            *[sS][kK]-* | --list | -l | --labels | --show-config) ;;
+            --info | -i | --version | -V | -v | --help | -h) ;;
             *)
                 _codex_as_message 31 2 "codex-as: $_codex_as_word is not a codex-as option; native options go after NAME (codex-as NAME $_codex_as_word ...)"
                 exit 2

@@ -139,9 +139,7 @@ claude-as --label personal "me@example.com"
 | `-l`, `--list` | the account names, what completion offers |
 | `--labels` | `NAME<TAB>LABEL` lines: the email for Codex, the label for Claude |
 | `-i NAME`, `--info NAME` | the last-seen details of one account, offline: email, plan and usage for Codex, label and usage for Claude |
-| `codex-as --start-window NAME [--dry-run]` | [Start an opted-in Codex window](docs/account-launchers.md#starting-a-codex-usage-window) with a small request when due. Uses quota. Preview offline with `--dry-run`. |
-| `codex-as --window-plan` | Read [the next check per opted-in account](docs/codex-as.md#window-plan-and-change-notifications) as JSON offline. |
-| `codex-as --windows` | [Preview configured accounts](docs/codex-as.md#scheduled-window-starts) offline, run due checks with `--now`, or manage an optional Linux user timer. |
+| `codex-as --windows [NAME]` | [Preview one account or all enabled accounts](docs/codex-as.md#scheduled-window-starts) offline. Use `--json` for the plan, `--now [NAME]` for due checks or `--enable` for an optional Linux user timer. |
 | `claude-as --label NAME [LABEL]` | sets a Claude label, asks for it, or clears it with an empty one |
 | `--show-config` | the configuration in effect |
 | `-h`, `--help` | the help |
@@ -149,7 +147,7 @@ claude-as --label personal "me@example.com"
 
 Own options count only as the first argument, by exact match; native options
 go after NAME, and any other dash word before it is refused with a hint
-([own options](docs/account-launchers.md#own-options): aliases, exit codes).
+([own options and exit codes](docs/account-launchers.md#own-options)).
 
 ## Configuration
 
@@ -157,8 +155,10 @@ One optional TOML file (`CODING_AGENT_KIT_CONFIG`, otherwise
 `${XDG_CONFIG_HOME:-~/.config}/coding-agent-kit/config.toml`) moves paths,
 names executables and sets usage reserves globally or per account
 (`[usage_reserve]`). [Window starts](docs/configuration.md#codex-window-starts)
-are off by default. `--start-window NAME`, `--windows --now` and
-`--windows --enable` can use quota. Installing the kit never schedules work.
+are off by default. `codex-as --windows --now` and `codex-as --windows --enable`
+can use quota. Installing the kit never schedules work.
+[Consumers such as dotfiles](docs/development.md#kit-and-consumer-responsibilities)
+supply policy and call the installed commands directly.
 Without a file the launchers use the defaults below.
 
 ```toml

@@ -111,7 +111,7 @@ function underLauncher(pid, parent = process.ppid) {
 }
 
 // The last 5-hour and weekly rate limits of the claude-as account this session
-// runs under, for claude-as --account-info. claude-as names the file, a hash of
+// runs under, for claude-as --info. claude-as names the file, a hash of
 // its token and its own pid, which stays the claude session's because it execs
 // claude. Claude Code passes CLAUDE_CODE_OAUTH_TOKEN to none of the commands it
 // starts, so the session is recognised by that pid; a token that is visible all

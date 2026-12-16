@@ -36,7 +36,7 @@ def _start(launcher, names, *, quiet):
             if interrupted:
                 break
             try:
-                child = subprocess.Popen([launcher, "--start-window", name], stdin=subprocess.DEVNULL,
+                child = subprocess.Popen([launcher, "--windows", "--now", name], stdin=subprocess.DEVNULL,
                                          stdout=output, stderr=output)
             except OSError:
                 continue
@@ -58,7 +58,7 @@ def reconcile(snapshot, launcher, *, mode):
     initial = _read(snapshot)
     if initial is None:
         return None
-    if mode == "--dry-run":
+    if mode is None:
         for name, row in initial.items():
             state, at = row["state"], row["next_at"]
             when = datetime.fromtimestamp(at, timezone.utc).strftime(" %Y-%m-%dT%H:%M:%SZ") if at else ""
@@ -77,7 +77,7 @@ def reconcile(snapshot, launcher, *, mode):
             plan = refreshed
     errors = {name: row["state"] for rows in (initial, plan) for name, row in rows.items()
               if row["state"] in ("error", "unavailable")}
-    if mode != "--dry-run":
+    if mode is not None:
         for name, state in errors.items():
             print(f"codex-as: {name}: {state}", file=sys.stderr)
     # A failed start that still shows as due must not create an immediate retry loop.

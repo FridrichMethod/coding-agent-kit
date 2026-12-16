@@ -291,7 +291,7 @@ for tool in codex-as claude-as; do
     [[ "$rc" == 0 && "$(tail -n 1 "$OUT/help-$tool.out")" == "Details and manual repair: $MP/releases/v0.6.1/docs/account-launchers.md" ]] ||
         die "$tool --help through the managed link: $(tail -n 1 "$OUT/help-$tool.out")"
 done
-run list-codex codex-as --list-accounts
+run list-codex codex-as --list
 expect list-codex 0 A
 for tool in codex-as claude-as; do
     run "version-$tool" "$tool" --version

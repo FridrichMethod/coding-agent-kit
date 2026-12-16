@@ -10,14 +10,21 @@ codex-as ayting exec --json "Check the tests"
 
 Existing accounts launch directly. Missing accounts require confirmation, followed by native device login in an empty temporary `CODEX_HOME`; after saving complete JSON credentials, the original command continues. No sourcing or separate initialization step is needed.
 
-Apart from `-h` (`--help`), the launcher has its own queries, none starting Codex or opening a credential: `codex-as -l` (`--list`) prints the account names (what Bash completion offers), `codex-as --labels` prints them with their last-seen emails (the zsh descriptions), `codex-as -i NAME` (`--info NAME`) prints the last-seen email, plan and usage of one account, and `codex-as --show-config` prints the configuration file in use, the `codex` executable, `<codex_home>` and `<secrets_dir>`. Each but `-i NAME` is accepted only as the single argument; the aliases `--list-accounts`, `--account-labels` and `--account-info NAME` are accepted too. See [own options](account-launchers.md#own-options) for the reserve flags and remaining commands.
+The launcher's [own options](account-launchers.md#own-options) include
+offline account queries. `codex-as --list` (`-l`) prints account names,
+`--labels` adds last-seen emails for zsh completion and `--info NAME`
+(`-i NAME`) shows the last-seen email, plan and usage of one account.
+`--show-config` identifies the configuration file, native executable,
+`<codex_home>` and `<secrets_dir>`. These queries never start Codex or
+open a credential.
 
 ## Window starts
 
-`codex-as --start-window NAME [--dry-run]` checks one account. The
+Use `codex-as --windows` for all window operations. The
 [setup guide](account-launchers.md#starting-a-codex-usage-window) explains
-how to opt in, preview a check and use an external scheduler. This command
-accepts no native arguments or reserve overrides.
+how to select accounts and windows. The [command table](#scheduled-window-starts)
+covers both manual checks and the optional Linux timer. Window commands
+accept no native arguments or reserve overrides.
 
 The source is the guard's private `codex-usage-NAME.json` for the ChatGPT
 user and workspace, which includes readings from guarded sessions that
@@ -70,7 +77,7 @@ the guard refused the prompt.
 
 ## Window plan and change notifications
 
-`codex-as --window-plan` reads enrollment metadata, configuration, guarded
+`codex-as --windows --json` reads enrollment metadata, configuration, guarded
 readings and previous attempts once for the enabled names. It does not open
 login files, wait for a reset, start Codex, change state or access the
 network. It writes one JSON object on stdout. The version 1 schema uses
@@ -82,8 +89,8 @@ an empty `accounts` object.
 ```
 
 `next_at` is an absolute Unix timestamp in seconds. The 15-second margin
-is already included. Use the state, never an old timestamp alone, to
-decide whether to invoke `--start-window NAME`.
+is already included. An external scheduler should read a fresh plan and
+invoke `codex-as --windows --now NAME` only when the state is `due`.
 
 | State | Meaning of `next_at` |
 | --- | --- |
@@ -131,20 +138,26 @@ enables delivery. Use only one scheduler and one host per login and workspace.
 
 | Command | Behavior |
 | --- | --- |
-| `codex-as --windows` or `codex-as --windows --dry-run` | Preview every enabled name, state and known target in UTC offline. |
+| `codex-as --windows [NAME]` | Preview one name or all enabled accounts offline. |
+| `codex-as --windows --json` | Print the [versioned offline plan](#window-plan-and-change-notifications) for all enabled accounts. |
 | `codex-as --windows --plan` | Print the earliest target in UTC or `No known target` offline. |
-| `codex-as --windows --now` | Run one batch. Each eligible account can spend quota. |
+| `codex-as --windows --now [NAME]` | Check one name or all enabled accounts now. Each due, eligible account can spend quota. |
 | `codex-as --windows --enable` | Enable systemd delivery. A due account can spend quota immediately. |
 | `codex-as --windows --status` | Check whether the watch is active and compare the loaded timer to its saved date. |
 | `codex-as --windows --disable` | Stop delivery without changing the account policy, usage or attempt history. |
 
-The first three commands work without systemd. An account failure can
-produce a nonzero exit alongside useful results for other names. Both
-batches use a local snapshot and launch `--start-window NAME` in parallel
-only for due names. Each child checks the current login, reserves and
-attempt record again. A batch reads back the deadlines after attempts.
-A start still due after a failed launch waits for another event. A recorded
-attempt stays protected even when the reply could not be confirmed.
+Only the last three commands require systemd. `--plan` calculates a target
+even on a host where scheduling is disabled. Use `--status` to inspect
+the actual schedule.
+
+An early `--now` returns without waiting for a reset. Manual and scheduled
+batches use one local snapshot and run `codex-as --windows --now NAME`
+in parallel for due accounts. Each child checks the current login,
+reserves and attempt record again. The batch reads back the deadlines
+after attempts. An account failure can produce a nonzero exit alongside
+useful results for other names. A start still due after a failed launch
+waits for another event. The kit keeps a recorded attempt even when it
+cannot confirm the reply.
 
 ### Linux setup
 

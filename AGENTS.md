@@ -74,22 +74,28 @@ pre-commit hook:
   `#!/bin/sh` line.
 - No tracked symlinks.
 
-The command-line surface is public too, guarded by the suites rather than
-`contract.sh`: the help text; the own options, only as the first argument
-and by exact match, in every spelling, aliases included, which no release drops:
-`-h`/`--help`, `-V`/`-v`/`--version`, `-l`/`--list`/`--list-accounts`, `--labels`/`--account-labels`,
-`-i`/`--info`/`--account-info NAME`, `codex-as --start-window NAME [--dry-run]`,
-`codex-as --window-plan` and its [notification contract](docs/codex-as.md#window-plan-and-change-notifications),
-`codex-as --windows [--dry-run|--now|--plan|--enable|--disable|--status]`,
-`claude-as --label`/`--set-label`
-and `--show-config`, with their outputs and exit codes (`--version` prints
-`coding-agent-kit X.Y.Z (FORM)`, FORM being `managed vX.Y.Z, channel X.Y`,
-`managed main-COMMIT, channel main` (full Git object ID), `checkout ROOT`,
-`files ROOT` or `unknown`); the hint and exit code for any
-other dash word there; the launch flags `--reserve-5h V` and
-`--reserve-weekly V` before NAME, with their errors and their meaning (the
-reserve guard, and the launch forms it refuses); the `main` each helper exports, the
-configuration file location, keys and defaults, the account metadata files in
+Use one public entry point per operation. Preserve the documented short
+options. When retiring a spelling, remove its parser, help, completions and
+callers together. Ship that change in a new minor release with migration
+notes in the changelog. Do not add aliases or forwarding scripts for
+retired interfaces. Follow the [kit and consumer boundary](docs/development.md#kit-and-consumer-responsibilities).
+
+The behavior suites check the public CLI, including exact first-argument
+matching, help text, output and exit status. The launchers accept
+`-h`/`--help`, `-V`/`-v`/`--version`, `-l`/`--list`, `--labels`,
+`-i NAME`/`--info NAME` and `--show-config`. Claude adds `claude-as --label`.
+All Codex window operations use [`codex-as --windows`](docs/codex-as.md#scheduled-window-starts),
+including its [JSON plan and notification contract](docs/codex-as.md#window-plan-and-change-notifications).
+Keep the systemd event and signal handlers private.
+
+The version output is `coding-agent-kit X.Y.Z (FORM)`. FORM can be
+`managed vX.Y.Z, channel X.Y`, `managed main-COMMIT, channel main` (full Git
+object ID), `checkout ROOT`, `files ROOT` or `unknown`. Also preserve the hint
+and exit code for unknown options and the behavior of the launch flags
+`--reserve-5h V` and `--reserve-weekly V` before NAME, including errors and
+the launch forms the guard refuses. Other public interfaces include each
+helper's exported `main`, the configuration file location, keys and
+defaults, the account metadata files in
 `${XDG_STATE_HOME:-~/.local/state}/coding-agent-kit/accounts/` with their
 fields, `install.sh` with its options and exit codes,
 `CODING_AGENT_KIT_COLOR`, and the `CODING_AGENT_KIT_USAGE_FILE`,
@@ -99,10 +105,10 @@ exits 1; the refusal reasons, the guard's block messages, the line a guarded
 launch prints and the footer line `reserve guard not running` are documented
 behavior, not a machine interface. `CODING_AGENT_KIT_GUARD`,
 `CODING_AGENT_KIT_GUARD_SCRIPT` and `CODING_AGENT_KIT_GUARD_PYTHON` are
-launcher-internal: the launcher's channel to the guard it injects, removed
-from every launch's environment and set only for a guarded one, never an
-interface for other programs; so are the guard's state files under
-`${XDG_STATE_HOME:-~/.local/state}/coding-agent-kit/guard/`. A guarded
+launcher-internal. Remove inherited values and set them only for a
+guarded launch. Files under
+`${XDG_STATE_HOME:-~/.local/state}/coding-agent-kit/guard/` are private
+except for the documented window notification marker. A guarded
 session outlives kit updates, because a managed install's hooks reach
 `guard.py` through `current`, so every later release of a minor line accepts
 the `CODING_AGENT_KIT_GUARD` format (`"v": 1`), the hook kinds (`start`,
@@ -153,15 +159,14 @@ The kit runs on what a host already has and stays small enough to audit.
 - Managed install with `install.sh --managed --channel main` or `--channel MAJOR.MINOR`. Update with `"${XDG_DATA_HOME:-$HOME/.local/share}/coding-agent-kit/current/install.sh" --update` and remove with `--uninstall [--purge]`.
 - Run the tests: `./tests/run.sh` (CI: `--ci`)
 - Run one suite: `tests/config.sh`, `tests/codex-as.sh`, `tests/account-enrollment.sh`, `tests/account-info.sh`, `tests/standalone-e2e.sh`, `tests/managed-install.sh`, `tests/contract.sh`; usage reserves: `tests/reserves.sh`, `tests/guard.sh`, `tests/claude-guard.sh`, `tests/codex-guard.sh`, `tests/reserve-completion.sh`
-- Check Codex window starts offline with `tests/window.sh`. The kit owns
-  account selection from config, batch execution and optional systemd user
-  scheduling. Keep account names and deployment policy in the consumer's
-  configuration. Both manual and automatic batches delegate due accounts
-  to `--start-window NAME`. Keep previews offline and preserve the guard,
-  per-login claim and per-account writer lock. Consume pending events before
-  planning. Timer retries must never repeat model requests. The optional
-  Linux user units require systemd 248+. Never enable scheduling during
-  installation, update, login or tests on the real host.
+- Check Codex window starts offline with `tests/window.sh`. Keep account
+  selection and reserves in the consumer's configuration. The kit validates
+  the policy, handles individual and batch checks, and manages the optional
+  Linux user timer on systemd 248+. Use the same guard and per-login claim
+  for all starts. Preserve the per-account writer lock. Previews stay
+  offline. Consume pending events before planning. Timer retries must
+  never repeat model requests. Require explicit opt-in on the intended host.
+  Never enable scheduling during installation, update, login or host tests.
 - Run checks: `pre-commit run --all-files`
 
 ## Verification

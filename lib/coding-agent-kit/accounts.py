@@ -33,13 +33,13 @@ Public API (load this file by path; it is never on sys.path):
         Why TEXT cannot be a label: control characters, more than 100
         characters, or a Claude token prefix (a pasted token is never stored).
     info(tool, name, config, now, paint=plain) -> str
-        The --account-info text of NAME for "codex-as" or "claude-as".
+        The --info text of NAME for "codex-as" or "claude-as".
         PAINT(text, sgr) styles the heading, missing data and each window's
         use (the launchers pass their colour policy for stdout); the default
         leaves the text plain. Only the module's own words are painted.
     labels(tool, names, config) -> list[str]
         "NAME<TAB>LABEL" (the email for Codex, the label for Claude), or a bare
-        NAME, for each name: the --account-labels lines. Unsafe metadata, or a
+        NAME, for each name: the --labels lines. Unsafe metadata, or a
         directory that is the secrets directory, gives bare names.
 
 Files under directory(config), with their writers:
@@ -80,7 +80,7 @@ LABEL_LIMIT = 100
 CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 WINDOWS = {"codex-as": ("primary", "secondary"), "claude-as": ("five_hour", "seven_day")}
 NAMES = {"five_hour": "5h", "seven_day": "weekly"}
-# --account-info styles (SGR parameters): the heading cyan like the launchers' own, missing data yellow.
+# --info styles (SGR parameters): the heading cyan like the launchers' own, missing data yellow.
 HEADING, MISSING = "36", "33"
 LAST = 253402300800  # 10000-01-01 UTC: no calendar time from here on
 

@@ -266,16 +266,10 @@ os.execv(sys.argv[2], sys.argv[2:])
             self.assertEqual(result.returncode, 0)
             self.assertNotIn('\x1b', result.stdout)
             self.assertIn('not recorded yet', result.stdout)
-            # Account-list output feeds completion even when color is forced: the
-            # launcher's listings and the helper that 0.1 completions still call;
-            # --show-config stays plain too.
-            helper = self.home / '.local/lib' / tool / ('check.py' if tool == 'codex-as' else 'launch.py')
-            query = 'accounts' if tool == 'codex-as' else '--list-accounts'
-            for command in ([str(self.command_bin / tool), '--list-accounts'],
-                            [str(self.command_bin / tool), '--labels'],
-                            [str(self.command_bin / tool), '--show-config'],
-                            [sys.executable, '-I', '-B', str(helper), query]):
-                result = subprocess.run(command, env=self.env | baseline | {'CODING_AGENT_KIT_COLOR': 'always'},
+            # Completion and configuration output stays plain even when color is forced.
+            for option in ('--list', '--labels', '--show-config'):
+                result = subprocess.run([self.command_bin / tool, option],
+                                        env=self.env | baseline | {'CODING_AGENT_KIT_COLOR': 'always'},
                                         capture_output=True, text=True, timeout=5)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertNotIn('\x1b', result.stdout + result.stderr)
@@ -374,7 +368,7 @@ os.execv(sys.argv[2], sys.argv[2:])
                               # Not an own option: native login is not part of the kit.
                               (['--enroll-native', 'work'], hint.format('--enroll-native')),
                               (['--enroll-native'], hint.format('--enroll-native')),
-                              (['--list-accounts', 'x'], invalid), (['--show-config', 'x'], invalid),
+                              (['--list', 'x'], invalid), (['--show-config', 'x'], invalid),
                               (['-l', 'x'], invalid), (['--label'], invalid)):
             with self.subTest(args=args):
                 self.record.unlink(missing_ok=True)
@@ -621,31 +615,31 @@ os.execv(sys.argv[2], sys.argv[2:])
         target = self.secret / 'claude-work'
         target.write_text('not a token\n')  # safe but unusable: reading it would fail
         target.chmod(0o600)
-        # --label is the 0.7 name; --set-label stays accepted and answers the same.
-        results = {}
-        for option in ('--label', '--set-label'):
-            with self.subTest(option=option):
-                code, out, err, tty = self.terminal([option, 'work', 'Work account'], [], tool='claude-as')
-                self.assertEqual((code, out, tty), (0, '', ''), err)
-                self.assertEqual(err, 'claude-as: label of work set.\n')
-                self.assertEqual(json.loads((self.state / 'claude-work.json').read_text()), {'label': 'Work account'})
-                self.assertFalse(self.record.exists(), 'set-label started Claude')
-                code, _, err, tty = self.terminal([option, 'work'], [('Label for account work', 'From the terminal')],
-                                                  tool='claude-as')
-                self.assertEqual(code, 0, err)
-                self.assertEqual(json.loads((self.state / 'claude-work.json').read_text()), {'label': 'From the terminal'})
-                code, _, err, _ = self.terminal([option, 'work', ''], [], tool='claude-as')
-                self.assertEqual((code, err), (0, 'claude-as: label of work cleared.\n'))
-                self.assertFalse((self.state / 'claude-work.json').exists())
-                results[option] = []
-                for args, message in (([option, 'missing', 'x'], 'no account missing'),
-                                      ([option, 'work', 'sk-ant-oat01-x'], 'label refused: it looks like a token'),
-                                      ([option, '-x', 'y'], 'invalid account name')):
-                    code, out, err, _ = self.terminal(args, [], tool='claude-as')
-                    self.assertEqual((code, out), (1, ''))
-                    self.assertIn(message, err)
-                    results[option].append((code, out, err))
-        self.assertEqual(results['--label'], results['--set-label'])
+        label = self.state / 'claude-work.json'
+        code, out, err, tty = self.terminal(['--label', 'work', 'Work account'], [], tool='claude-as')
+        self.assertEqual((code, out, tty), (0, '', ''), err)
+        self.assertEqual(err, 'claude-as: label of work set.\n')
+        self.assertEqual(json.loads(label.read_text()), {'label': 'Work account'})
+        code, out, err, tty = self.terminal(['--set-label', 'work', 'replacement'], [], tool='claude-as')
+        self.assertEqual((code, out, tty), (1, '', ''))
+        self.assertIn('not a claude-as option', err)
+        self.assertNotIn('replacement', err)
+        self.assertEqual(json.loads(label.read_text()), {'label': 'Work account'})
+        code, _, err, _ = self.terminal(['--label', 'work'], [('Label for account work', 'From the terminal')],
+                                        tool='claude-as')
+        self.assertEqual(code, 0, err)
+        self.assertEqual(json.loads(label.read_text()), {'label': 'From the terminal'})
+        code, _, err, _ = self.terminal(['--label', 'work', ''], [], tool='claude-as')
+        self.assertEqual((code, err), (0, 'claude-as: label of work cleared.\n'))
+        self.assertFalse(label.exists())
+        for args, message in ((['--label', 'missing', 'x'], 'no account missing'),
+                              (['--label', 'work', 'sk-ant-oat01-x'], 'label refused: it looks like a token'),
+                              (['--label', '-x', 'y'], 'invalid account name')):
+            with self.subTest(args=args):
+                code, out, err, _ = self.terminal(args, [], tool='claude-as')
+                self.assertEqual((code, out), (1, ''))
+                self.assertIn(message, err)
+        self.assertFalse(label.exists())
         self.assertFalse(self.record.exists())
 
     def test_claude_passes_the_usage_file_and_token_id_to_its_child(self):
@@ -692,7 +686,7 @@ os.execv(sys.argv[2], sys.argv[2:])
                     for path in sorted(layout.rglob('*'))}
 
         before = tree()
-        for args, expected in ((['--list-accounts'], (0, 'work\n', '')), (['--labels'], (0, 'work\n', '')),
+        for args, expected in ((['--list'], (0, 'work\n', '')), (['--labels'], (0, 'work\n', '')),
                                (['--info', 'legacy'], (1, '', 'claude-as: no account legacy.\n'))):
             with self.subTest(args=args):
                 code, out, err, tty = self.terminal(args, [], tool='claude-as')

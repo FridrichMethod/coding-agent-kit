@@ -44,11 +44,9 @@ if ((i == CURRENT)) && [[ $words[CURRENT] == -* ]]; then
     _describe -t options 'claude-as options' suggestions
     return
 fi
-if ((i == CURRENT)) || { ((i == 2 && CURRENT == 3)) && [[ $words[2] == (--info|-i|--account-info|--label|--set-label) ]]; }; then
-    # Metadata only: claude-as --account-labels never starts native Claude, reads
-    # a credential, logs in or reads quota. NAME<TAB>LABEL lines become
-    # NAME:LABEL descriptions. The 0.6 spelling keeps a rollback completing.
-    names=("${(@f)$(command claude-as --account-labels 2>/dev/null)}")
+if ((i == CURRENT)) || { ((i == 2 && CURRENT == 3)) && [[ $words[2] == (--info|-i|--label) ]]; }; then
+    # Convert offline NAME<TAB>LABEL lines to NAME:LABEL descriptions.
+    names=("${(@f)$(command claude-as --labels 2>/dev/null)}")
     names=("${(@)names:#}")
     names=("${(@)names/$'\t'/:}")
     ((${#names})) && _describe -t accounts 'Claude accounts' names

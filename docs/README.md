@@ -11,7 +11,7 @@ rule its launchers and helpers follow.
 | [codex-as](codex-as.md) | [Scheduled window starts](codex-as.md#scheduled-window-starts), Codex argument rules, daemon takeover, version compatibility, the Codex details of usage reserves and the remaining differences from native Codex |
 | [Configuration](configuration.md) | The configuration file, location, keys, `[usage_reserve]`, `[window_start.NAME]`, file permissions, messages, `--show-config`, moving `codex_home` and `secrets_dir` |
 | [Claude Code helpers](helpers.md) | The status line, session tokens, notifications, the Git hook checks, wiring them into `settings.json`, the Codex session cleanup hook, and the colour policy of the launchers and the status line |
-| [Development](development.md) | Tests, CI and versioning |
+| [Development](development.md) | [Kit and consumer responsibilities](development.md#kit-and-consumer-responsibilities), tests, CI and versioning |
 | [Changelog](../CHANGELOG.md) | Every release, with its breaking changes and moved paths |
 | [Agent guide](../AGENTS.md) | Repository rules: the public contract, dependencies, conventions and releases |
 

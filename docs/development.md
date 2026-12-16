@@ -5,6 +5,27 @@ rules for every contributor, human or agent: the public contract, the weight
 and dependency rules, the shell and test conventions, and how releases are
 tagged.
 
+## Kit and consumer responsibilities
+
+A consumer such as a dotfiles repository installs and updates the kit
+through [the installer](install.md). It supplies [configuration](configuration.md)
+for the accounts and reserves it wants and documents which host the user
+should enable. The user opts in to scheduling on one host. Applying
+configuration or installing the kit alone never enables a timer.
+
+The kit owns the public commands, help, completions, input validation and
+runtime behavior. For [Codex windows](codex-as.md#scheduled-window-starts),
+that includes selecting configured accounts, checking the guard and reset
+times, tracking attempts, running batches and managing systemd user units.
+Consumers call `codex-as --windows` directly. Keep forwarding wrappers,
+duplicate account lists and copies of scheduler code out of consumers.
+
+Test behavior in the kit. In a consumer, check the selected policy,
+installation and the installed launcher's public offline output. A change
+to a public command includes its completion, tests and documentation.
+When a spelling is retired, migrate callers and record the change in
+the [changelog](../CHANGELOG.md). Keep one entry point per operation.
+
 ## Tests
 
 ```sh

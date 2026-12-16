@@ -6,7 +6,6 @@ import importlib.util
 import multiprocessing
 import os
 from pathlib import Path
-import shutil
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -19,8 +18,9 @@ def load(name, path):
     return module
 
 
-window = load("kit_window_under_test", "lib/codex-as/window.py")
-accounts = load("kit_accounts_for_window", "lib/coding-agent-kit/accounts.py")
+launcher = load("kit_window_launcher", "lib/codex-as/launch.py")
+window = launcher.window_module("window")
+accounts = launcher.metadata
 NOW = 1_800_000_000
 BOTH = {"weekly", "five_hour"}
 TAG, OTHER = "0123456789abcdef", "1234567890abcdef"
@@ -31,12 +31,8 @@ def slot(minutes, reset):
 
 
 class Readings(unittest.TestCase):
-    def test_missing_sibling_reaches_the_launchers_install_check(self):
-        with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / "window.py"
-            shutil.copyfile(window.__file__, path)
-            with self.assertRaises(FileNotFoundError):
-                load("kit_incomplete_window", path)
+    def test_window_shares_the_launchers_usage_reader(self):
+        self.assertIs(window.usage, launcher.usage)
 
     def test_lengths_in_either_slot_including_a_weekly_only_plan(self):
         weekly, five = slot(10080, NOW + 604800), slot(300, NOW + 18000)
@@ -73,7 +69,7 @@ class Readings(unittest.TestCase):
 
 
 class Timing(unittest.TestCase):
-    def test_wait_until_fifteen_seconds_after_the_first_enabled_reset(self):
+    def test_due_at_fifteen_seconds_after_the_first_enabled_reset(self):
         resets = {"five_hour": NOW, "weekly": NOW + 60}
         self.assertEqual(window.next_start(BOTH, resets, {}, NOW + 14), (NOW + 15, {}))
         self.assertEqual(window.next_start(BOTH, resets, {}, NOW + 15), (NOW + 15, {"five_hour": NOW}))

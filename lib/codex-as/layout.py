@@ -197,7 +197,7 @@ def text(value):
 
 
 def profile(raw):
-    """(email, plan) of a login for --account-info; an API-key login has no email."""
+    """(email, plan) of a login for --info. An API-key login has no email."""
     data = json.loads(raw)
     if data.get("tokens") is None:
         return None, "API key"

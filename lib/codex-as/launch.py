@@ -53,11 +53,8 @@ except (OSError, ImportError, SyntaxError):
     sys.exit(1)
 
 
-# The 0.7 names and short forms of the launcher's own queries, which count only
-# as the first argument and by exact match; the older spellings stay accepted.
-QUERIES = {"--list": "--list-accounts", "-l": "--list-accounts", "--labels": "--account-labels",
-           "--info": "--account-info", "-i": "--account-info"}
-OPTIONS = {*QUERIES, *QUERIES.values(), "--show-config", "--start-window", "--window-plan", "--windows",
+SHORT_OPTIONS = {"-l": "--list", "-i": "--info"}
+OPTIONS = {*SHORT_OPTIONS, *SHORT_OPTIONS.values(), "--labels", "--show-config", "--windows",
            "--help", "-h", "--version", "-V", "-v"}
 # A dash word that is safe to echo back in the hint, as bin/codex-as checks it.
 PLAIN = re.compile(r"-[A-Za-z0-9_=.,:/@+-]*")
@@ -296,7 +293,7 @@ def recorded(layout, raw, state):
 
 
 def remember(config, layout, raw=None, plan=None, begun=None, state=None):
-    """Best effort, for --account-info: this login's email and plan, and after a run (PLAN) the last
+    """Best effort, for --info: this login's email and plan, and after a run (PLAN) the last
     rate limits that belong to the run. Never fails a launch and writes no token. STATE is the launch's
     prefix in the guard directory, or None without a guard. After a run without a guard they come from
     the scan of every earlier release (usage.latest), which reads by id the thread the run resumed or
@@ -814,8 +811,18 @@ def window_module(name):
         guard.fail(f"incomplete install at {LIB.parent}")
 
 
-def windows(mode):
+def windows(mode, account=None):
     """The user manager calls the same batch as --now, after acknowledging its event."""
+    if account is not None:
+        config = configuration()
+        start = window_module("window").Start(config, account, metadata, reserve)
+        return start.run(start_request, dry_run=mode is None)
+    if mode == "--json":
+        config = configuration()
+        enrolled = guard.accounts(config.secrets_dir)
+        print(json.dumps(window_module("window").plan_accounts(config, enrolled, metadata, reserve)))
+        return 0
+
     launcher = LIB.parent / "bin/codex-as"
 
     def reconcile(action):
@@ -847,7 +854,7 @@ def windows(mode):
 
         return batch.reconcile(snapshot, launcher, mode=action)
 
-    if mode in ("--dry-run", "--now", "--plan"):
+    if mode in (None, "--now", "--plan"):
         result = reconcile(mode)
         if result is None:
             return 1
@@ -867,45 +874,38 @@ def main(args):
     # Only a guarded launch passes a guard on: inherited guard variables never reach a child.
     guard_launch.clear(os.environ)
     if args and args[0] == "--windows":
-        if len(args) == 1:
-            return windows("--dry-run")
-        if len(args) != 2 or args[1] not in ("--dry-run", "--now", "--plan", "--enable", "--disable", "--status"):
-            guard.fail("usage: codex-as --windows [--dry-run|--now|--plan|--enable|--disable|--status]")
-        return windows(args[1])
+        action = args[1] if len(args) > 1 and args[1].startswith("-") else None
+        names = args[2:] if action else args[1:]
+        if action in (None, "--now"):
+            if not names:
+                return windows(action)
+            if len(names) == 1 and settings.ACCOUNT.fullmatch(names[0]):
+                return windows(action, names[0])
+        elif not names and action in ("--json", "--plan", "--enable", "--disable", "--status"):
+            return windows(action)
+        guard.fail("usage: codex-as --windows [NAME | --now [NAME] | --json | --plan | --enable | --disable | --status]")
     if args and args[0] in ("--window-event", "--window-signal"):
         if (len(args) != 1 or not os.environ.get("INVOCATION_ID")
                 or os.environ.get("SYSTEMD_EXEC_PID") != str(os.getpid())):
             guard.fail("internal window event requires a systemd service.")
         return windows("--event" if args[0] == "--window-event" else "--signal")
     config = configuration()
-    if args and args[0] in ("--start-window", "--window-plan"):
-        window = window_module("window")
-        if args[0] == "--window-plan":
-            if len(args) != 1:
-                guard.fail("usage: codex-as --window-plan")
-            print(json.dumps(window.plan_accounts(config, guard.accounts(config.secrets_dir), metadata, reserve)))
-            return 0
-        preview = len(args) == 3 and args[2] == "--dry-run"
-        if (len(args) != 2 and not preview) or not settings.ACCOUNT.fullmatch(args[1]):
-            guard.fail("usage: codex-as --start-window NAME [--dry-run]")
-        return window.Start(config, args[1], metadata, reserve).run(start_request, dry_run=preview)
     # Reserve flags come before NAME; without them the arguments come back unchanged.
     reserves, args = reserve.split_flags(args)
-    args = [QUERIES.get(args[0], args[0]), *args[1:]] if args else args
-    if args in (["--list-accounts"], ["--show-config"], ["--account-labels"]) or (
-            len(args) == 2 and args[0] == "--account-info"):
+    args = [SHORT_OPTIONS.get(args[0], args[0]), *args[1:]] if args else args
+    if args in (["--list"], ["--show-config"], ["--labels"]) or (len(args) == 2 and args[0] == "--info"):
         # Metadata only: no preflight, no directories, no native CLI and never a credential read.
-        if args[0] == "--account-info":
-            if not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_-]*", args[1]):
+        if args[0] == "--info":
+            if not settings.ACCOUNT.fullmatch(args[1]):
                 guard.fail("invalid account name (ASCII letters, digits, _ or -; no leading -).")
             if args[1] not in guard.accounts(config.secrets_dir):
                 guard.fail(f"no account {args[1]}.")
             text = metadata.info("codex-as", args[1], config, time.time(),
                                   lambda part, style: guard.styled(part, style, 1))
-        elif args[0] == "--account-labels":
+        elif args[0] == "--labels":
             text = "\n".join(metadata.labels("codex-as", guard.accounts(config.secrets_dir), config))
         else:
-            text = "\n".join(guard.accounts(config.secrets_dir)) if args[0] == "--list-accounts" else config.show("codex-as")
+            text = "\n".join(guard.accounts(config.secrets_dir)) if args[0] == "--list" else config.show("codex-as")
         if text:
             print(text)
         return 0

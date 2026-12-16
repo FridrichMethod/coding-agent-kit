@@ -7,8 +7,8 @@ against the word, and for _default. A pty case drives the real zsh completion
 system through compinit. The installed cases complete through the links
 install.sh makes in a temporary HOME, with the real launchers.
 
-Completion is offline: the launchers are asked only --list-accounts (bash) or
---account-labels (zsh), which read account metadata and never log in or query
+Completion is offline: the launchers are asked only --list (bash) or
+--labels (zsh), which read account metadata and never log in or query
 quota, and fake codex and claude record any start. Every process gets a
 minimal environment, so a caller's kit configuration, XDG directories and
 shell start-up files never reach it.
@@ -32,8 +32,7 @@ TOOLS = ("codex-as", "claude-as")
 FLAGS = ["--reserve-5h", "--reserve-weekly"]
 # What a dash word in argument 1 offers: the own options, then the reserve flags.
 OPTIONS = {
-    "codex-as": ["--help", "--version", "--list", "--info", "--labels", "--show-config", "--window-plan",
-                 "--start-window", "--windows", *FLAGS],
+    "codex-as": ["--help", "--version", "--list", "--info", "--labels", "--show-config", "--windows", *FLAGS],
     "claude-as": ["--help", "--version", "--list", "--info", "--labels", "--label", "--show-config", *FLAGS],
 }
 FLAG_DESCRIPTIONS = {"--reserve-5h": "--reserve-5h:keep this percentage of the 5-hour limit",
@@ -42,8 +41,6 @@ DESCRIBED = {
     "codex-as": ["[options|codex-as options|sorted]", "--help:show this help", "--version:show the kit version",
                  "--list:list the account names", "--info:show the last-seen details of an account",
                  "--labels:list the accounts with their emails", "--show-config:show the configuration in effect",
-                 "--window-plan:show window start times as JSON offline",
-                 "--start-window:start a usage window if due (consumes quota)",
                  "--windows:manage configured window starts",
                  *FLAG_DESCRIPTIONS.values()],
     "claude-as": ["[options|claude-as options|sorted]", "--help:show this help", "--version:show the kit version",
@@ -98,10 +95,10 @@ LAUNCHER_STUB = r'''#!/bin/sh
 # A launcher that answers the two metadata queries completion may use, and records every call.
 printf '%s\n' "$*" >>"$LAUNCHER_LOG"
 case ${0##*/}:$* in
-    codex-as:--list-accounts) printf '%s\n' A B alpha ;;
-    codex-as:--account-labels) printf 'A\talice@example.com\nB\nalpha\n' ;;
-    claude-as:--list-accounts) printf '%s\n' vault wide work ;;
-    claude-as:--account-labels) printf 'vault\nwide\nwork\tWork: billing\n' ;;
+    codex-as:--list) printf '%s\n' A B alpha ;;
+    codex-as:--labels) printf 'A\talice@example.com\nB\nalpha\n' ;;
+    claude-as:--list) printf '%s\n' vault wide work ;;
+    claude-as:--labels) printf 'vault\nwide\nwork\tWork: billing\n' ;;
     *) exit 1 ;;
 esac
 '''
@@ -215,7 +212,7 @@ class Behaviour:
                     self.assertOffers(tool, ["--r"], FLAGS)
                     self.assertOffers(tool, ["--reserve-w"], ["--reserve-weekly"])
                     self.assertOffers(tool, ["--reserve-5h"], ["--reserve-5h"])
-                    self.assertOffers(tool, ["--win"], ["--window-plan", "--windows"] if tool == "codex-as" else [])
+                    self.assertOffers(tool, ["--win"], ["--windows"] if tool == "codex-as" else [])
                     self.assertOffers(tool, ["--e"], [])
                 else:
                     # zsh matches the candidates against the word itself.
@@ -243,42 +240,36 @@ class Behaviour:
                     self.assertOffers(tool, [*words, "-"], [])
         self.assertOffline()
 
-    def test_windows_offers_only_modes_without_listing_accounts(self):
+    def test_window_actions_offer_only_applicable_choices(self):
         prelude = NATIVE_STANDINS[self.shell].format("codex")
         if self.shell == "bash":
-            modes = ["--dry-run", "--now", "--plan", "--enable", "--disable", "--status"]
-            self.assertOffers("codex-as", ["--windows", "--d"], ["--dry-run", "--disable"], prelude)
+            modes = ["--now", "--json", "--plan", "--enable", "--disable", "--status"]
+            self.assertOffers("codex-as", ["--windows", "--d"], ["--disable"], prelude)
+            self.assertOffers("codex-as", ["--windows", "--j"], ["--json"], prelude)
+            self.assertOffers("codex-as", ["--sta"], [])
         else:
-            modes = ["[options|codex-as options|sorted]", "--dry-run:preview each account offline",
-                     "--now:start due windows (consumes quota)", "--plan:show the next check offline",
+            modes = ["[options|codex-as options|sorted]", "--now:start due windows (consumes quota)",
+                     "--json:show all window states as JSON offline", "--plan:show the next check offline",
                      "--enable:enable systemd checks (can consume quota)", "--disable:stop systemd checks",
                      "--status:show systemd status"]
-        self.assertOffers("codex-as", ["--windows", ""], modes, prelude)
-        for words in (["--windows", "--now", ""], ["--windows", "--enable", ""], ["--windows=now", ""],
-                      ["--reserve-weekly", "off", "--windows", ""]):
+        self.assertOffers("codex-as", ["--windows", "--"], modes, prelude)
+        for words in (["--windows", "A", ""], ["--windows", "--now", "A", ""], ["--windows", "--enable", ""],
+                      ["--windows", "--json", ""], ["--windows", "--now", "--"], ["--windows:bad", ""],
+                      ["--windows=now", ""], ["--start-window", ""],
+                      ["--windows", "--dry-run", ""], ["--reserve-weekly", "off", "--windows", ""]):
             self.assertOffers("codex-as", words, [], prelude)
         self.assertOffers("claude-as", ["--windows", ""], [])
         self.assertOffline()
 
-    def test_start_window_completes_an_account_then_only_dry_run(self):
+    def test_window_accounts_complete_for_preview_and_now(self):
         tool = "codex-as"
         prelude = NATIVE_STANDINS[self.shell].format("codex")
-        if self.shell == "bash":
-            self.assertOffers(tool, ["--sta"], ["--start-window"])
-            self.assertOffers(tool, ["--start-window", "a"], ["alpha"])
-            accounts, dry_run = ACCOUNTS[tool], ["--dry-run"]
-        else:
-            accounts = DESCRIBED_ACCOUNTS[tool]
-            dry_run = ["[options|codex-as options|sorted]", "--dry-run:preview offline without using quota"]
-        self.assertOffers(tool, ["--start-window", ""], accounts, prelude)
-        for word in ("", "--d"):
-            self.assertOffers(tool, ["--start-window", "A", word], dry_run, prelude)
-        for words in (["--start-window", "A", "--dry-run", ""], ["--start-window", "A", "exec", ""],
-                      ["--start-window", "--dry-run", ""], ["--start-window", "A/B", ""],
-                      ["--reserve-weekly", "off", "--start-window", ""], ["--start-window=A", ""]):
-            with self.subTest(words=words):
-                self.assertOffers(tool, words, [], prelude)
-        self.assertOffers("claude-as", ["--start-window", ""], [])
+        for prefix in (["--windows"], ["--windows", "--now"]):
+            if self.shell == "bash":
+                self.assertOffers(tool, [*prefix, "a"], ["alpha"], prelude)
+                self.assertOffers(tool, [*prefix, ""], ACCOUNTS[tool], prelude)
+            else:
+                self.assertOffers(tool, [*prefix, ""], DESCRIBED_ACCOUNTS[tool], prelude)
         self.assertOffline(listed=True)
 
     def test_account_names_and_the_other_flag_follow_the_flags(self):
@@ -370,9 +361,8 @@ class Behaviour:
     def test_native_completion_is_never_called_after_invalid_kit_words(self):
         cases = [
             ("codex-as", ["--window-plan", ""]),
-            ("codex-as", ["--window-plan", "A", ""]),
-            ("codex-as", ["--window-plan=A", ""]),
-            ("codex-as", ["--reserve-5h", "10", "--window-plan", ""]),
+            ("codex-as", ["--account-info", ""]), ("claude-as", ["--account-info", ""]),
+            ("claude-as", ["--set-label", ""]),
             ("codex-as", ["--reserve-5h", "10", "--info", "A", "x", ""]),
             ("codex-as", ["--reserve-5h", "--reserve-weekly", "A", "x", ""]),
             ("codex-as", ["--reserve-5h", "10", "--reserve-5h", "20", "A", "x", ""]),
@@ -419,9 +409,7 @@ class Repository(Fixture):
 
     def assertOffline(self, listed=False):
         super().assertOffline(listed)
-        # Bash asks --list-accounts and zsh --account-labels, the 0.6 spellings every release accepts;
-        # both read account metadata only.
-        query = "--list-accounts" if self.shell == "bash" else "--account-labels"
+        query = "--list" if self.shell == "bash" else "--labels"
         calls = set(self.log.read_text().splitlines()) if self.log.exists() else set()
         self.assertEqual(calls, {query} if listed else calls & {query}, "completion asked a launcher something else")
 
@@ -533,8 +521,8 @@ class RealZshCompletion(Installed, unittest.TestCase):
             self.skipTest("zsh has no zpty module")
         driver = write(self.base / "driver.zsh", ZPTY_DRIVER)
         lines = ["codex-as --reserve-5h ", "codex-as --reserve-weekly 40 --reserve-5h 10 ", "claude-as --reserve-5h off ",
-                 "claude-as --", "codex-as --reserve-5h 10 --", "codex-as --window-", "codex-as --windows --s",
-                 "codex-as --start-window ", "codex-as --start-window A --d"]
+                 "claude-as --", "codex-as --reserve-5h 10 --", "codex-as --win", "codex-as --windows --s",
+                 "codex-as --windows ", "codex-as --windows --now ", "codex-as --windows --j"]
         result = run(["zsh", "-f", driver, self.zsh_site, *lines],
                      self.env | {"TERM": "dumb", "PS1": "READY> "}, self.base, timeout=60)
         self.assertEqual((result.returncode, result.stderr), (0, ""), result.stdout)
@@ -553,17 +541,18 @@ class RealZshCompletion(Installed, unittest.TestCase):
             "codex-as --reserve-weekly 40 --reserve-5h 10 ": ACCOUNTS["codex-as"],
             "claude-as --reserve-5h off ": ACCOUNTS["claude-as"],
             "claude-as --": sorted(OPTIONS["claude-as"]),
-            "codex-as --window-": [],
+            "codex-as --win": [],
             "codex-as --windows --s": [],
-            "codex-as --start-window ": ACCOUNTS["codex-as"],
-            "codex-as --start-window A --d": [],
+            "codex-as --windows ": ACCOUNTS["codex-as"],
+            "codex-as --windows --now ": ACCOUNTS["codex-as"],
+            "codex-as --windows --j": [],
             # One flag left: completed in place, without a listing.
             "codex-as --reserve-5h 10 --": [],
         })
         self.assertTrue(echoes["codex-as --reserve-5h 10 --"].startswith("codex-as --reserve-5h 10 --reserve-weekly "),
                         echoes)
-        self.assertTrue(echoes["codex-as --start-window A --d"].startswith("codex-as --start-window A --dry-run "), echoes)
-        self.assertTrue(echoes["codex-as --window-"].startswith("codex-as --window-plan "), echoes)
+        self.assertTrue(echoes["codex-as --windows --j"].startswith("codex-as --windows --json "), echoes)
+        self.assertTrue(echoes["codex-as --win"].startswith("codex-as --windows "), echoes)
         self.assertTrue(echoes["codex-as --windows --s"].startswith("codex-as --windows --status "), echoes)
         self.assertOffline(listed=True)
 

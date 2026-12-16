@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.15.0
+
+### Breaking changes
+
+- Use a single Codex window interface. `codex-as --windows [NAME]`
+  previews offline, `codex-as --windows --now [NAME]` checks due windows
+  once, and `codex-as --windows --json` returns the version 1 plan.
+  These replace `--start-window NAME [--dry-run]`, `--windows --dry-run`
+  and `--window-plan`. A manual check no longer waits for a nearby reset.
+  The existing 15-second margin, reserve checks, per-login attempt
+  records and systemd delivery remain in effect.
+- Both launchers drop `--list-accounts`, `--account-info` and
+  `--account-labels`. Use `--list`, `--info NAME` and `--labels`.
+  Use `claude-as --label` in place of `--set-label`. Short options stay.
+  Restart shells that have cached old completions. The standalone
+  `check.py accounts` completion entry point is removed.
+
 ## 0.14.0
 
 - `codex-as --windows` previews configured accounts together. Use `--plan`

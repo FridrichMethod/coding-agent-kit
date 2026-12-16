@@ -1,8 +1,6 @@
 # shellcheck shell=bash
 # bash-completion autoloads this file. Account names are metadata only:
-# codex-as --list-accounts never starts native Codex, logs in or reads
-# quota. It keeps that 0.6 spelling, which every release accepts, so a shell
-# opened before an update or a rollback still completes. The own options
+# codex-as --list never starts native Codex, logs in or reads quota. Own options
 # count only as the first argument; after them and their arguments nothing is
 # native. The reserve flags, each at most once and with its value (off or a
 # percentage from 0 to 100), precede NAME in either order; the words after
@@ -29,24 +27,22 @@ _codex_as() {
     elif [ "$i" -eq "$COMP_CWORD" ]; then
         case $i:$word in
             # The own options count only as the first argument.
-            1:-*) words="--help --version --list --info --labels --show-config --window-plan --start-window --windows$flags" ;;
+            1:-*) words="--help --version --list --info --labels --show-config --windows$flags" ;;
             *:-*) words=$flags ;;
-            *) words=$(command codex-as --list-accounts 2>/dev/null) || return ;;
+            *) words=$(command codex-as --list 2>/dev/null) || return ;;
         esac
     elif [ "$i" -eq 1 ] && [[ ${COMP_WORDS[1]} == -* ]]; then
         case $COMP_CWORD:${COMP_WORDS[1]} in
-            2:--windows) words='--dry-run --now --plan --enable --disable --status' ;;
-            2:--info | 2:-i | 2:--account-info | 2:--start-window)
-                words=$(command codex-as --list-accounts 2>/dev/null) || return
-                ;;
-            3:--start-window)
-                case ${COMP_WORDS[2]} in
-                    '' | -* | *[!a-zA-Z0-9_-]*) return ;;
-                esac
-                words=--dry-run
-                ;;
+            2:--info | 2:-i | 2:--windows) ;;
+            3:--windows) [[ ${COMP_WORDS[2]} == --now ]] || return ;;
             *) return ;;
         esac
+        if [[ $word == -* ]]; then
+            [[ $COMP_CWORD == 2 && ${COMP_WORDS[1]} == --windows ]] || return
+            words='--now --json --plan --enable --disable --status'
+        else
+            words=$(command codex-as --list 2>/dev/null) || return
+        fi
     elif [[ ${COMP_WORDS[i]} == -* ]]; then
         return
     elif [ "$COMP_CWORD" -eq $((i + 1)) ]; then

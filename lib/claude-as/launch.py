@@ -41,11 +41,9 @@ TOKEN = re.compile(r"sk-ant-oat[A-Za-z0-9_.-]{1,8192}")
 CSI = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
 OSC = re.compile(r"\x1b\]([^\x07]*?)(?:\x07|\x1b\\)", re.S)
 SECTION = re.compile(r"Your OAuth token \(valid for [^\r\n)]{1,80}\):\s*(.*?)\s*Store this token securely\.", re.S)
-# The 0.7 names and short forms of the launcher's own options, which count only as
-# the first argument and by exact match; the older spellings stay accepted.
-QUERIES = {"--list": "--list-accounts", "-l": "--list-accounts", "--labels": "--account-labels",
-           "--info": "--account-info", "-i": "--account-info", "--label": "--set-label"}
-OPTIONS = {*QUERIES, *QUERIES.values(), "--show-config", "--help", "-h", "--version", "-V", "-v"}
+SHORT_OPTIONS = {"-l": "--list", "-i": "--info"}
+OPTIONS = {*SHORT_OPTIONS, *SHORT_OPTIONS.values(), "--labels", "--label", "--show-config", "--help", "-h",
+           "--version", "-V", "-v"}
 # A dash word that is safe to echo back in the hint.
 PLAIN = re.compile(r"-[A-Za-z0-9_=.,:/@+-]*")
 # The machine's managed settings files, which outrank every other source, and the drop-in directories
@@ -929,7 +927,7 @@ def save_label(config, metadata, account, label):
 
 
 def set_label(config, metadata, args):
-    """claude-as --label (--set-label) NAME [LABEL]: metadata only; an empty label clears it."""
+    """claude-as --label NAME [LABEL] updates metadata. An empty label clears it."""
     name = args[0]
     if not NAME.fullmatch(name) or name.startswith("-"):
         fail("invalid account name (ASCII letters, digits, _ or -; no leading -).")
@@ -1020,15 +1018,16 @@ def main():
     config = kit_config()
     secret = config.secrets_dir
     args = sys.argv[1:]
-    args = [QUERIES.get(args[0], args[0]), *args[1:]] if args else args
-    if args in (["--list-accounts"], ["--show-config"], ["--account-labels"]) or (
-            len(args) == 2 and args[0] == "--account-info") or (args[:1] == ["--set-label"] and len(args) in (2, 3)):
+    if args and args[0] in SHORT_OPTIONS:
+        args[0] = SHORT_OPTIONS[args[0]]
+    if args in (["--list"], ["--show-config"], ["--labels"]) or (
+            len(args) == 2 and args[0] == "--info") or (len(args) in (2, 3) and args[0] == "--label"):
         # Metadata only: no preflight, no native CLI, and never a token read.
         metadata = kit_module("accounts")
-        if args[0] == "--set-label":
+        if args[0] == "--label":
             set_label(config, metadata, args[1:])
             return
-        if args[0] == "--account-info":
+        if args[0] == "--info":
             name = args[1]
             if not NAME.fullmatch(name) or name.startswith("-"):
                 fail("invalid account name (ASCII letters, digits, _ or -; no leading -).")
@@ -1036,10 +1035,10 @@ def main():
                 fail(f"no account {name}.")
             text = metadata.info("claude-as", name, config, time.time(),
                                   lambda part, style: styled(part, style, 1))
-        elif args[0] == "--account-labels":
+        elif args[0] == "--labels":
             text = "\n".join(metadata.labels("claude-as", accounts(secret, config), config))
         else:
-            text = "\n".join(accounts(secret, config)) if args[0] == "--list-accounts" else config.show("claude-as")
+            text = "\n".join(accounts(secret, config)) if args[0] == "--list" else config.show("claude-as")
         if text:
             print(text)
         return

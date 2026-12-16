@@ -655,29 +655,3 @@ def report(error):
     own = type(error) is ValueError or getattr(error, "own_message", False)
     message = str(error) if own else "missing, unreadable or malformed credential/configuration; no unsafe repair performed."
     emit(styled("codex-as: " + message, "31", 2))
-
-
-if __name__ == "__main__":
-    # The completions of coding-agent-kit 0.1, still defined in shells opened
-    # before an update, run "check.py accounts"; codex-as --list-accounts is
-    # the same listing.
-    try:
-        action, = sys.argv[1:]
-        if action != "accounts":
-            fail("unsupported internal action.")
-        lib = Path(os.path.realpath(__file__)).parent.parent
-        spec = importlib.util.spec_from_file_location("codex_as_config", lib / "coding-agent-kit/config.py")
-        settings = importlib.util.module_from_spec(spec)
-        try:
-            spec.loader.exec_module(settings)
-        except (OSError, ImportError, SyntaxError):
-            fail(f"incomplete install at {lib.parent}")
-        config = settings.load()
-        for warning in config.warnings:
-            warn(warning)
-        names = accounts(config.secrets_dir)
-        if names:
-            print("\n".join(names))
-    except (OSError, ValueError, TypeError, KeyError, AttributeError, UnicodeError, RecursionError, RuntimeError) as error:
-        report(error)
-        sys.exit(1)

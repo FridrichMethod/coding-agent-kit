@@ -1010,7 +1010,6 @@ class Launchers(unittest.TestCase):
                 for args in (["-h"], ["-h", "x"], ["--help", "x"]):
                     again = self.run_tool([self.kit / "bin" / tool, *args])
                     self.assertEqual((again.returncode, again.stdout, again.stderr), (0, result.stdout, ""), args)
-                # The help names the 0.7 options; the older spellings stay accepted but unlisted.
                 for name in ("-h, --help", "-l, --list", "-i, --info NAME", "--labels"):
                     self.assertIn(name, result.stdout)
                 for old in ("--account-info", "--account-labels", "--list-accounts", "--set-label"):
@@ -1024,15 +1023,15 @@ class Launchers(unittest.TestCase):
                 for gone in ("--enroll-native", "native-login", "protected", "F12", "gate"):
                     self.assertNotIn(gone, result.stdout)
                 if tool == "codex-as":
-                    self.assertRegex(result.stdout, r"--window-plan .*JSON.*offline")
-                    self.assertIn("--windows [--dry-run|--now|--plan|--enable|--disable|--status]", result.stdout)
+                    self.assertIn("--windows [NAME] previews", result.stdout)
+                    self.assertIn("--windows --now [NAME]", result.stdout)
+                    self.assertIn("--json", result.stdout)
+                    self.assertIn("--plan", result.stdout)
                     self.assertIn("--now and --enable can consume quota", result.stdout)
-                    self.assertIn("--start-window NAME [--dry-run]", result.stdout)
                     self.assertIn("weekly or 5-hour", result.stdout)
-                    self.assertIn("one tiny request", result.stdout)
-                    self.assertIn("consumes quota", result.stdout)
-                    self.assertIn("only when opted in and due", result.stdout)
-                    self.assertIn("--dry-run previews offline", result.stdout)
+                    self.assertIn("offline", result.stdout)
+                    for old in ("--window-plan", "--start-window", "--dry-run"):
+                        self.assertNotIn(old, result.stdout)
                     # One minimum for every launch: reserves need no newer Codex, so the help names no other version.
                     self.assertIn("and Codex 0.161.0 or newer, also with reserves; no upper limit.", result.stdout)
                     self.assertEqual(re.findall(r"\d+\.\d+\.\d+", "\n".join(result.stdout.splitlines()[:-1])), ["0.161.0"])
@@ -1063,11 +1062,10 @@ class Launchers(unittest.TestCase):
 
     def test_window_options_forward_exact_forms_and_leave_native_words_alone(self):
         write(self.fakes / "python3", "#!/bin/sh\nprintf '%s\\n' \"$@\"\n", 0o700)
-        for args in (["--window-plan"], ["A", "--window-plan"], ["A", "exec", "--window-plan=value"],
-                     ["--windows"], ["A", "--windows", "--now"],
-                     *(["--windows", mode] for mode in ("--dry-run", "--now", "--plan", "--enable", "--disable", "--status")),
-                     ["--start-window", "A"], ["--start-window", "_work-2", "--dry-run"],
-                     ["A", "--start-window", "B", "--dry-run"], ["A", "exec", "--start-window is native"]):
+        for args in (["--windows"], ["--windows", "_work-2"], ["--windows", "--now", "A"],
+                     *(["--windows", mode] for mode in ("--json", "--now", "--plan", "--enable", "--disable", "--status")),
+                     ["A", "--windows", "--now"], ["A", "exec", "--windows", "--json"],
+                     ["A", "--window-plan"], ["A", "--start-window", "B", "--dry-run"]):
             with self.subTest(args=args):
                 result = self.run_tool([self.kit / "bin/codex-as", *args])
                 self.assertEqual((result.returncode, result.stderr), (0, ""))
@@ -1077,44 +1075,40 @@ class Launchers(unittest.TestCase):
     def test_window_options_reject_malformed_commands_before_python(self):
         write(self.fakes / "python3", '#!/bin/sh\necho called >>"$FAKE_RECORD"\nexit 97\n', 0o700)
         before = snapshot(self.home)
-        for args in (["--window-plan=private"], ["--window-plan="], ["--window-pla"], ["--Window-Plan"],
-                     ["--window-plan", "private"], ["--window-plan", ""], ["--window-plan", "--dry-run"],
-                     ["--window-plan", "--start-window", "A"], ["--window-plan", "--reserve-weekly", "off"],
-                     ["--windows=private"], ["--Windows", "--now"], ["--windows", "--ENABLE"], ["--windows", "--Now"],
-                     ["--windows", ""], ["--windows", "--event"], ["--windows", "--signal"], ["--windows", "private"],
-                     ["--windows", "--now=private"], ["--windows", "--now", "private"], ["--windows", "--enable", "--now"],
-                     ["--start-window=private"], ["--start-windo", "A"], ["--start-window"], ["--start-window", ""],
-                     ["--Start-Window", "A"], ["--start-window", "A", "--DRY-RUN"],
-                     ["--start-window", "-A"], ["--start-window", "A/B"], ["--start-window", "A B", "--dry-run"],
-                     ["--start-window", "--dry-run", "A"], ["--start-window", "A", "--dry-run=private"],
-                     ["--start-window", "A", "--dry-run", "--dry-run"], ["--start-window", "A", "exec"],
-                     ["--start-window", "A", "--reserve-weekly", "off"], ["--start-window", "--reserve-5h", "A"]):
+        for args in (["--window-plan"], ["--window-plan=private"], ["--start-window", "A"],
+                     ["--start-window", "A", "--dry-run"], ["--windows", "--dry-run"], ["--windows=private"],
+                     ["--Windows", "--now"], ["--windows", "--ENABLE"], ["--windows", "--Now", "A"],
+                     ["--windows", "--event"], ["--windows", "--signal"], ["--windows", "--now=private"],
+                     ["--windows", "--enable", "--now"], ["--windows", "A", "private"],
+                     ["--windows", "--now", "A", "private"], ["--windows", "--now", "--now"],
+                     *(["--windows", mode, "A"] for mode in ("--json", "--plan", "--enable", "--disable", "--status")),
+                     *(["--windows", *prefix, name] for prefix in ([], ["--now"])
+                       for name in ("", "-A", "A/B", "A B", "A\n", "--reserve-5h"))):
             with self.subTest(args=args):
                 # An inherited Bash nocasematch must never turn a near miss into a quota-consuming command.
                 result = self.run_tool([self.kit / "bin/codex-as", *args], {"BASHOPTS": "nocasematch"})
                 self.assertEqual((result.returncode, result.stdout), (2, ""), result.stderr)
                 self.assertTrue(result.stderr.startswith("codex-as: "), result.stderr)
                 self.assertNotIn("private", result.stderr)
-                if args[0].split("=")[0] == "--window-plan":
-                    self.assertEqual(result.stderr, INVALID.format(tool="codex-as"))
-                if args[0].split("=")[0] in ("--start-window", "--windows"):
+                if args[0].split("=")[0] == "--windows":
                     self.assertNotIn("native options go after NAME", result.stderr)
         self.assertFalse(self.record.exists(), "an invalid command reached Python or a native CLI")
         self.assertEqual(snapshot(self.home), before)
 
     @unittest.skipUnless(shutil.which("locale"), "locale not installed")
-    def test_start_window_requires_ascii_names_even_with_nocasematch_in_utf8(self):
+    def test_window_accounts_require_ascii_even_with_nocasematch_in_utf8(self):
         locales = self.run_tool(["locale", "-a"], {"LC_ALL": "C"}).stdout.splitlines()
         utf8 = next((name for name in locales if name.lower().replace("-", "") in ("c.utf8", "en_us.utf8", "utf8")), None)
         if not utf8:
             self.skipTest("no C or English UTF-8 locale")
         write(self.fakes / "python3", "#!/bin/sh\nexit 97\n", 0o700)
         for account in ("\u212a", "\u0130"):  # Kelvin sign and dotted I can match ASCII k and i.
-            with self.subTest(account=ascii(account), locale=utf8):
-                result = self.run_tool([self.kit / "bin/codex-as", "--start-window", account],
-                                       {"BASHOPTS": "nocasematch", "LC_ALL": utf8})
-                self.assertEqual((result.returncode, result.stdout, result.stderr),
-                                 (2, "", INVALID.format(tool="codex-as")))
+            for prefix in ([], ["--now"]):
+                with self.subTest(account=ascii(account), locale=utf8, prefix=prefix):
+                    result = self.run_tool([self.kit / "bin/codex-as", "--windows", *prefix, account],
+                                           {"BASHOPTS": "nocasematch", "LC_ALL": utf8})
+                    self.assertEqual((result.returncode, result.stdout, result.stderr),
+                                     (2, "", INVALID.format(tool="codex-as")))
 
     def test_without_python3_help_works_and_launches_fail_once(self):
         tools = self.base / "no python"
@@ -1137,13 +1131,13 @@ class Launchers(unittest.TestCase):
         # The launchers resolve their root with dirname and readlink first, then need python3.
         before = snapshot(self.home)
         required = "codex-as: Python 3.11+ is required for local JSON and file checks.\n"
-        for tool, args, code in (("codex-as", ["A"], 1), ("codex-as", ["--list-accounts"], 1), ("claude-as", ["work"], 127)):
+        for tool, args, code in (("codex-as", ["A"], 1), ("codex-as", ["--list"], 1), ("claude-as", ["work"], 127)):
             with self.subTest(tool=tool, args=args):
                 result = self.run_tool([self.kit / "bin" / tool, *args], {"PATH": str(tools)})
                 self.assertEqual((result.returncode, result.stdout), (code, ""), result.stderr)
                 if tool == "codex-as":
                     self.assertEqual(result.stderr, required)
-                else:  # as in 0.1.0: the shell's own exec error, one line
+                else:  # the shell's own exec error, one line
                     self.assertRegex(result.stderr, r"\A[^\n]*python3: not found\n\Z")
         self.assertEqual(snapshot(self.home), before, "a launch without python3 wrote to HOME")
         self.assertEqual(self.records(), [])
@@ -1268,9 +1262,8 @@ class Launchers(unittest.TestCase):
         partial = install(self.base / "partial kit")
         shutil.rmtree(partial / "lib/coding-agent-kit")
         (partial / "lib/codex-as/layout.py").unlink()
-        old_listing = ["python3", "-I", "-B", partial / "lib/codex-as/check.py", "accounts"]
         for command in ([partial / "bin/codex-as", "--show-config"], [partial / "bin/codex-as", "A", "exec", "x"],
-                        [partial / "bin/claude-as", "--list-accounts"], [partial / "bin/claude-as", "work"], old_listing):
+                        [partial / "bin/claude-as", "--list"], [partial / "bin/claude-as", "work"]):
             with self.subTest(command=command[-2:]):
                 result = self.run_tool(command)
                 tool = "claude-as" if "claude-as" in str(command[0]) else "codex-as"
@@ -1316,7 +1309,7 @@ class Launchers(unittest.TestCase):
                "CODEX_HOME": str(self.base / "elsewhere")}
         for tool, names in (("codex-as", "A\n"), ("claude-as", "work\n")):
             with self.subTest(tool=tool):
-                result = self.run_tool([self.kit / "bin" / tool, "--list-accounts"], env)
+                result = self.run_tool([self.kit / "bin" / tool, "--list"], env)
                 self.assertEqual((result.returncode, result.stdout, result.stderr), (0, names, ""))
                 result = self.run_tool([self.kit / "bin" / tool, "--show-config"], env)
                 self.assertEqual(result.returncode, 0, result.stderr)
@@ -1329,37 +1322,30 @@ class Launchers(unittest.TestCase):
                 # Account metadata: read only from the state directory, which none of these creates.
                 name = names.strip()
                 label = "codex-A.json" if tool == "codex-as" else "claude-work.json"
-                result = self.run_tool([self.kit / "bin" / tool, "--account-labels"], env)
+                result = self.run_tool([self.kit / "bin" / tool, "--labels"], env)
                 self.assertEqual((result.returncode, result.stdout, result.stderr), (0, names, ""))
-                result = self.run_tool([self.kit / "bin" / tool, "--account-info", name], env)
+                result = self.run_tool([self.kit / "bin" / tool, "--info", name], env)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual(result.stdout.splitlines()[0], f"{name} ({'Codex' if tool == 'codex-as' else 'Claude'})")
                 self.assertIn("not recorded yet", result.stdout)
-                result = self.run_tool([self.kit / "bin" / tool, "--account-info", "missing"], env)
+                result = self.run_tool([self.kit / "bin" / tool, "--info", "missing"], env)
                 self.assertEqual((result.returncode, result.stdout, result.stderr), (1, "", f"{tool}: no account missing.\n"))
                 self.assertFalse(os.path.lexists(self.home / ".local/state"), label)
-                # The 0.7 names and short forms answer exactly as the older spellings, kept for good.
-                for older, newer in ((["--list-accounts"], ["--list"]), (["--list-accounts"], ["-l"]),
-                                     (["--account-labels"], ["--labels"]), (["--account-info", name], ["--info", name]),
-                                     (["--account-info", name], ["-i", name]),
-                                     (["--account-info", "missing"], ["-i", "missing"])):
-                    with self.subTest(tool=tool, args=newer):
-                        expected = self.run_tool([self.kit / "bin" / tool, *older], env)
-                        result = self.run_tool([self.kit / "bin" / tool, *newer], env)
+                for full, short in ((["--list"], ["-l"]), (["--info", name], ["-i", name]),
+                                    (["--info", "missing"], ["-i", "missing"])):
+                    with self.subTest(tool=tool, args=short):
+                        expected = self.run_tool([self.kit / "bin" / tool, *full], env)
+                        result = self.run_tool([self.kit / "bin" / tool, *short], env)
                         self.assertEqual((result.returncode, result.stdout, result.stderr),
                                          (expected.returncode, expected.stdout, expected.stderr))
         self.assertEqual(snapshot(self.home), before, "a metadata query wrote to HOME")
         self.assertEqual(self.records(), [], "a metadata query started a native CLI")
-        # Only alone, or --account-info with one name, in any spelling: with other
-        # arguments the option is an invalid account name (codex-as exit 2, claude-as 1).
+        # A query takes no arguments, except --info and --label.
         for tool, code, cases in (
-                ("codex-as", 2, (["--list-accounts", "x"], ["--show-config", "--show-config"], ["--account-labels", "A"],
-                                 ["--account-info"], ["--account-info", "A", "x"], ["--account-info", "-A"],
-                                 ["-l", "x"], ["--list", "x"], ["--labels", "A"], ["-i"], ["--info"], ["-i", "A", "x"],
-                                 ["-i", "-A"], ["--info", "-A"])),
-                ("claude-as", 1, (["--account-info"], ["--account-info", "work", "x"], ["--account-info", "-x"],
-                                  ["-l", "x"], ["--labels", "work"], ["-i"], ["--info", "work", "x"], ["-i", "-x"],
-                                  ["--label"], ["--set-label"], ["--label", "work", "x", "y"]))):
+                ("codex-as", 2, (["--show-config", "--show-config"], ["-l", "x"], ["--list", "x"], ["--labels", "A"],
+                                 ["-i"], ["--info"], ["--info", "A", "x"], ["-i", "A", "x"], ["-i", "-A"], ["--info", "-A"])),
+                ("claude-as", 1, (["--info"], ["--info", "work", "x"], ["--info", "-x"], ["-i"], ["-i", "-x"],
+                                  ["-l", "x"], ["--labels", "work"], ["--label"], ["--label", "work", "x", "y"]))):
             for args in cases:
                 with self.subTest(tool=tool, args=args):
                     result = self.run_tool([self.kit / "bin" / tool, *args])
@@ -1373,6 +1359,18 @@ class Launchers(unittest.TestCase):
                                      (code, "", NOT_OPTION.format(tool=tool, word=word)))
         self.assertEqual(self.run_tool([self.kit / "bin/codex-as", "--label", "A", "x"]).stderr,
                          NOT_OPTION.format(tool="codex-as", word="--label"), "--label is claude-as's alone")
+        self.assertEqual(self.records(), [])
+
+    def test_removed_query_spellings_have_no_side_effects(self):
+        before = snapshot(self.home)
+        for tool, code in (("codex-as", 2), ("claude-as", 1)):
+            for args in (["--list-accounts"], ["--account-labels"], ["--account-info", "A"],
+                         ["--set-label", "work", "private"]):
+                with self.subTest(tool=tool, args=args):
+                    result = self.run_tool([self.kit / "bin" / tool, *args])
+                    self.assertEqual((result.returncode, result.stdout, result.stderr),
+                                     (code, "", NOT_OPTION.format(tool=tool, word=args[0])))
+        self.assertEqual(snapshot(self.home), before)
         self.assertEqual(self.records(), [])
 
     def test_native_dash_words_are_refused_with_a_hint_and_start_nothing(self):
@@ -1507,8 +1505,6 @@ class Launchers(unittest.TestCase):
         linked = self.base / "linked home"
         self.linked_home(linked)
         missing = self.base / "missing.toml"
-        old = {"codex-as": ["python3", "-I", "-B", linked / ".local/lib/codex-as/check.py", "accounts"],
-               "claude-as": ["python3", "-I", "-B", linked / ".local/lib/claude-as/launch.py", "--list-accounts"]}
         shells = [shell for shell in ("bash", "zsh") if shutil.which(shell)]
         # Each case names what its one error line must say, so none passes on another's error.
         for label, env, prepare, named in (
@@ -1520,12 +1516,11 @@ class Launchers(unittest.TestCase):
                 prepare()
             for tool in TOOLS:
                 with self.subTest(case=label, tool=tool):
-                    for command in ([linked / ".local/bin" / tool, "--list-accounts"], old[tool]):
-                        result = self.run_tool(command, env | {"HOME": str(linked)})
-                        self.assertEqual((result.returncode, result.stdout), (1, ""))
-                        self.assertEqual(len(result.stderr.splitlines()), 1, result.stderr)
-                        self.assertTrue(result.stderr.startswith(tool + ": "), result.stderr)
-                        self.assertIn(named, result.stderr)
+                    result = self.run_tool([linked / ".local/bin" / tool, "--list"], env | {"HOME": str(linked)})
+                    self.assertEqual((result.returncode, result.stdout), (1, ""))
+                    self.assertEqual(len(result.stderr.splitlines()), 1, result.stderr)
+                    self.assertTrue(result.stderr.startswith(tool + ": "), result.stderr)
+                    self.assertIn(named, result.stderr)
                     if label != "insecure secrets":
                         result = self.run_tool([linked / ".local/bin" / tool, "--show-config"], env | {"HOME": str(linked)})
                         self.assertEqual((result.returncode, result.stdout), (1, ""))
@@ -1536,24 +1531,18 @@ class Launchers(unittest.TestCase):
                                          (0 if shell == "bash" else 1, "", ""), shell)
         self.assertEqual(self.records(), [])
 
-    def test_linked_install_completions_and_old_helpers_follow_the_configuration(self):
+    def test_linked_install_completions_follow_the_configuration(self):
         linked = self.base / "linked home"
         self.linked_home(linked)
         shells = [shell for shell in ("bash", "zsh") if shutil.which(shell)]
-        # Shells opened before an update keep the 0.1 completion functions, which
-        # call the library files directly through the retained links.
-        old = {"codex-as": ["python3", "-I", "-B", linked / ".local/lib/codex-as/check.py", "accounts"],
-               "claude-as": ["python3", "-I", "-B", linked / ".local/lib/claude-as/launch.py", "--list-accounts"]}
-        self.assertTrue(os.readlink(linked / ".local/lib/codex-as/check.py").startswith("../../../pkgs/"))
         for names, prepare in ((("A", "work"), None), (("Z", "vault"), self.alternate_secrets)):
             if prepare:
                 prepare(linked)
             for tool, name in zip(TOOLS, names):
                 with self.subTest(tool=tool, names=names):
                     env = {"HOME": str(linked)}
-                    for command in ([linked / ".local/bin" / tool, "--list-accounts"], old[tool]):
-                        result = self.run_tool(command, env)
-                        self.assertEqual((result.returncode, result.stdout, result.stderr), (0, name + "\n", ""))
+                    result = self.run_tool([linked / ".local/bin" / tool, "--list"], env)
+                    self.assertEqual((result.returncode, result.stdout, result.stderr), (0, name + "\n", ""))
                     for shell in shells:
                         result = self.completion(shell, tool, linked)
                         self.assertEqual((result.returncode, result.stdout, result.stderr), (0, name + "\n", ""), shell)
@@ -1575,12 +1564,10 @@ class Launchers(unittest.TestCase):
                   f'CURRENT={len(words) + 1}; words=({line}); source "$HOME/.oh-my-zsh/custom/completions/_{tool}"')
         return self.run_tool(["zsh", "-f", "-c", script], env)
 
-    def test_completions_query_the_launchers_with_their_0_6_spellings(self):
-        # A shell opened before an update or a rollback keeps its completion functions, and a newer
-        # one may meet an older launcher: only the 0.6 spellings work with every release.
+    def test_completions_use_only_the_public_listing_queries(self):
         for tool in TOOLS:
-            for path, spelling in ((ROOT / "completions/bash" / tool, "--list-accounts"),
-                                   (ROOT / f"completions/zsh/_{tool}", "--account-labels")):
+            for path, spelling in ((ROOT / "completions/bash" / tool, "--list"),
+                                   (ROOT / f"completions/zsh/_{tool}", "--labels")):
                 with self.subTest(path=str(path.relative_to(ROOT))):
                     calls = re.findall(rf"\bcommand {tool} (\S+)", path.read_text())
                     self.assertTrue(calls, f"{path.name} never queries {tool}")
@@ -1620,16 +1607,15 @@ class Launchers(unittest.TestCase):
         write(state / "claude-work.json", json.dumps({"label": "Work: billing"}))
         before = snapshot(linked)
         flags = ["--reserve-5h", "--reserve-weekly"]
-        codex_options = ["--help", "--version", "--list", "--info", "--labels", "--show-config", "--window-plan",
-                         "--start-window", "--windows", *flags]
+        codex_options = ["--help", "--version", "--list", "--info", "--labels", "--show-config", "--windows", *flags]
         claude_options = ["--help", "--version", "--list", "--info", "--labels", "--label", "--show-config",
                           *flags]
         bash = [
             ("codex-as", ["-"], codex_options), ("codex-as", ["--l"], ["--list", "--labels"]),
             ("claude-as", ["-"], claude_options), ("claude-as", ["--la"], ["--labels", "--label"]),
             ("codex-as", [""], ["A"]), ("claude-as", [""], ["work"]),
-            *(("codex-as", [option, ""], ["A"]) for option in ("--info", "-i", "--account-info", "--start-window")),
-            *(("claude-as", [option, ""], ["work"]) for option in ("--info", "-i", "--account-info", "--label", "--set-label")),
+            *(("codex-as", [option, ""], ["A"]) for option in ("--info", "-i", "--windows")),
+            *(("claude-as", [option, ""], ["work"]) for option in ("--info", "-i", "--label")),
             # After an own option and its arguments nothing is native: nothing to offer.
             ("codex-as", ["--info", "A", ""], []), ("codex-as", ["--list", ""], []), ("codex-as", ["-x", ""], []),
             ("codex-as", ["--label", ""], []), ("claude-as", ["--label", "work", ""], []),
@@ -1647,8 +1633,6 @@ class Launchers(unittest.TestCase):
             codex = ["[codex-as options]", "--help:show this help", "--version:show the kit version",
                      "--list:list the account names", "--info:show the last-seen details of an account",
                      "--labels:list the accounts with their emails", "--show-config:show the configuration in effect",
-                     "--window-plan:show window start times as JSON offline",
-                     "--start-window:start a usage window if due (consumes quota)",
                      "--windows:manage configured window starts", *flags]
             claude = ["[claude-as options]", "--help:show this help", "--version:show the kit version",
                       "--list:list the account names", "--info:show the last-seen details of an account",
@@ -1658,9 +1642,9 @@ class Launchers(unittest.TestCase):
                 ("codex-as", ["-"], 0, codex), ("claude-as", ["--"], 0, claude),
                 ("codex-as", [""], 0, ["[Codex accounts]", "A:alice@example.com"]),
                 *(("codex-as", [option, ""], 0, ["[Codex accounts]", "A:alice@example.com"])
-                  for option in ("--info", "-i", "--account-info", "--start-window")),
+                  for option in ("--info", "-i", "--windows")),
                 *(("claude-as", [option, ""], 0, ["[Claude accounts]", "work:Work: billing"])
-                  for option in ("--info", "-i", "--account-info", "--label", "--set-label")),
+                  for option in ("--info", "-i", "--label")),
                 ("codex-as", ["--info", "A", ""], 1, []), ("codex-as", ["--labels", ""], 1, []),
                 ("claude-as", ["--label", "work", ""], 1, []), ("codex-as", ["-x", ""], 1, []),
             ]
@@ -1760,7 +1744,7 @@ class Launchers(unittest.TestCase):
         record = self.records()[-1]
         self.assertEqual(record["argv"], [f"{tools}/claude-limited", "-p", "hello"])
         self.assertEqual(record["token"], hashlib.sha256(CLAUDE_TOKEN.encode()).hexdigest())
-        self.assertEqual(self.run_tool([self.kit / "bin/claude-as", "--list-accounts"]).stdout, "work\n")
+        self.assertEqual(self.run_tool([self.kit / "bin/claude-as", "--list"]).stdout, "work\n")
         vault.chmod(0o750)
         self.assertEqual(self.run_tool([self.kit / "bin/claude-as", "work"]).stderr, "")
         vault.chmod(0o707)  # group write: PrivateGroupDirectories
@@ -1802,10 +1786,9 @@ class Launchers(unittest.TestCase):
 
     def test_configuration_problems_print_one_line_without_a_traceback(self):
         file = self.configure("")
-        old = ["python3", "-I", "-B", self.kit / "lib/codex-as/check.py", "accounts"]
         commands = (("codex-as", [self.kit / "bin/codex-as", "--show-config"]),
-                    ("codex-as", [self.kit / "bin/codex-as", "--list-accounts"]),
-                    ("codex-as", [self.kit / "bin/codex-as", "A", "exec", "x"]), ("codex-as", old),
+                    ("codex-as", [self.kit / "bin/codex-as", "--list"]),
+                    ("codex-as", [self.kit / "bin/codex-as", "A", "exec", "x"]),
                     ("claude-as", [self.kit / "bin/claude-as", "--show-config"]),
                     ("claude-as", [self.kit / "bin/claude-as", "work", "-p", "x"]))
         for label, text in (("nesting", "x = " + "[" * 5000 + "]" * 5000), ("integer", "x = " + "7" * 5000),
@@ -1866,9 +1849,9 @@ class Launchers(unittest.TestCase):
         env = {"HOME": str(home), "FAKE_RECORD": str(record)}
         results = []
         for tool, args in (("codex-as", ["A", "exec", "prompt"]), ("codex-as", ["A", "-p", "work", "resume", "--last"]),
-                           ("codex-as", ["missing", "--help"]), ("codex-as", ["--list-accounts"]),
+                           ("codex-as", ["missing", "--help"]), ("codex-as", ["--list"]),
                            ("claude-as", ["work", "-p", "hello"]), ("claude-as", ["work", "--version"]),
-                           ("claude-as", ["--list-accounts"])):
+                           ("claude-as", ["--list"])):
             launch = args if args[0].startswith("-") else [*flags, *args]
             result = self.run_tool([self.kit / "bin" / tool, *launch], env)
             results.append((tool, args, result.returncode, result.stdout, result.stderr))

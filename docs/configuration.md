@@ -207,15 +207,15 @@ five_hour = false
 Both fields are optional TOML booleans and default to `false`. Each
 `[window_start.NAME]` applies only to that Codex account. There is no global
 opt-in. `codex-as --windows` previews enabled names offline. Use
-`--window-plan` for JSON. Manual and [scheduled checks](codex-as.md#scheduled-window-starts)
-both use this selection and delegate each due request to `--start-window NAME`.
-Only explicit scheduling on one host enables automatic requests.
+`codex-as --windows --json` for the machine-readable plan. Manual and
+[scheduled checks](codex-as.md#scheduled-window-starts) both use this
+selection. Enable scheduling explicitly on one host per login and workspace.
 To stop future starts for one name, remove its table or set both fields to `false`.
 
 The command needs a configured reserve on at least one window, since
 the guard supplies usage readings for the login that produced them.
 An enabled reserve of `0` also records readings. Keep any existing reserve
-percentages. Use `codex-as --start-window work --dry-run` to preview the
+percentages. Use `codex-as --windows work` to preview the
 decision offline. See [setup, timing and quota cost](account-launchers.md#starting-a-codex-usage-window).
 
 ## File permissions
@@ -383,15 +383,12 @@ TOOL: PARENT does not exist; create it, owned by you and not group or other writ
 
 ## --show-config, --list and the account queries
 
-The launchers accept `--show-config`, `--list` (`-l`) and
-`--labels` accepted only as the single argument, `--info NAME` (`-i NAME`)
-only with one account name. The aliases `--list-accounts`,
-`--account-labels` and `--account-info NAME` are accepted too; the account
-launchers documentation lists every own option. They read metadata only: no
-environment or argument checks, no directory is created, no native CLI
-starts, no credential is opened and nothing touches the network.
+Use `--show-config`, `--list` (`-l`) or `--labels` as the only argument.
+`--info NAME` (`-i NAME`) takes one account name. These local queries
+create no directory, start no native CLI, open no credentials and make
+no network requests. See [launcher options](account-launchers.md#own-options).
 
-Codex also accepts `--window-plan` alone. See its
+Codex also accepts `--windows --json`. See its
 [offline JSON contract](codex-as.md#window-plan-and-change-notifications).
 
 `TOOL --show-config` prints the effective values and exits 0:
@@ -420,7 +417,7 @@ secrets_dir = /home/u/.secrets
 `TOOL --list` prints one account name per line, sorted, from
 `secrets_dir`: the `codex-NAME.json` or `claude-NAME` files that are regular,
 owned by you, mode 0600 and not hard-linked. The Bash completions run
-`command TOOL --list-accounts 2>/dev/null` for an account argument and offer
+`command TOOL --list 2>/dev/null` for an account argument and offer
 nothing else there; a first argument that starts with `-` completes the own
 options instead. An invalid configuration or an unsafe `secrets_dir` prints
 nothing on stdout and an error on stderr, and exits 1, so completion offers
@@ -428,7 +425,7 @@ no names.
 
 `TOOL --labels` prints the same accounts as `NAME<TAB>LABEL` lines (the
 email for Codex, the label for Claude), or a bare `NAME` when there is none;
-the zsh completions run it instead of `--list-accounts` and show the label as
+the zsh completions run `--labels` and show the label as
 the description. `TOOL --info NAME` prints the last-seen details of one
 account, or exits 1 with `TOOL: no account NAME.` when the listing has no such
 account. The account launchers documentation describes both outputs and where
