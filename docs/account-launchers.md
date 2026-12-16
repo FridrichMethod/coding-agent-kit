@@ -16,7 +16,13 @@ codex-as --reserve-5h 10 --reserve-weekly 40 work
 claude-as --reserve-weekly 30 personal
 ```
 
-Valid local credentials launch immediately. A missing account lists existing accounts and asks `[y/N]`, defaulting to no, without correcting similar names. After confirmation, successful native login, and saving, the original command continues. Corrupt files, broken links, and permission errors are not treated as missing accounts and are never overwritten for a fresh login.
+With valid local credentials you can start a session directly. If `codex-as`
+offers a [Codex update](codex-as.md#codex-updates), choose `1` to update for
+all accounts, press Enter to skip once, or choose `3` to skip that version.
+You can also run `codex-as work update` at any time. Claude Code handles
+its own updates.
+
+A missing account lists existing accounts and asks `[y/N]`, defaulting to no, without correcting similar names. After confirmation, successful native login, and saving, the original command continues. Corrupt files, broken links, and permission errors are not treated as missing accounts and are never overwritten for a fresh login.
 
 - **Codex**: runs `codex -c 'cli_auth_credentials_store="file"' login --device-auth` in a private, empty temporary `CODEX_HOME`. Device login must be enabled in the account's Security settings or by the workspace admin. Failure, cancellation, or timeout does not save credentials or automatically switch to a browser flow. Use the official URL/code to complete authorization initiated on this machine. [Official authentication documentation](https://learn.chatgpt.com/docs/auth)
 - **Claude**: runs `claude setup-token` in a temporary `CLAUDE_CONFIG_DIR`; there is no `generate` subcommand or equivalent device-code flow. Automatic browser opening is temporarily disabled, and the native manual authorization link is displayed. If the page returns a code, paste the complete `code#state` and press Enter. Browser cookies are not isolated by the CLI configuration directory; choose the intended account in the browser.
@@ -439,6 +445,7 @@ The launcher's own step/help headings are cyan, confirmations/warnings yellow, s
 
 ```sh
 tests/codex-as.sh
+tests/codex-updates.sh
 tests/account-enrollment.sh
 tests/config.sh
 tests/account-info.sh

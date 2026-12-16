@@ -17,8 +17,10 @@
 
 `codex-as NAME` and `claude-as NAME` run the native Codex or Claude Code CLI
 as a named account: its private stored credentials, your shared configuration
-and history. The kit installs on top of an existing `codex` or `claude` and
-never installs, updates or replaces either.
+and history. The kit requires an existing `codex` or `claude` installation.
+On interactive starts, `codex-as` can [offer a Codex update](docs/codex-as.md#codex-updates)
+for all accounts. Only an explicit choice runs the native updater.
+Claude Code handles its own updates.
 
 ## Highlights
 
@@ -98,7 +100,7 @@ codex-as --reserve-5h 10 --reserve-weekly 40 work
 "${XDG_DATA_HOME:-$HOME/.local/share}/coding-agent-kit/current/install.sh" --uninstall
 ```
 
-- **Updates.** The install command above opts into every commit on `main`,
+- **Kit updates.** The install command above opts into every commit on `main`,
   including untagged changes. The same command switches an existing managed
   install. For patch releases only, choose a numeric channel such as
   `--channel 0.10`. A first install without `--channel` uses the newest
@@ -134,6 +136,7 @@ claude-as --label personal "me@example.com"
 | Command | What it does |
 | --- | --- |
 | `codex-as NAME [codex arguments...]` | Codex as account NAME |
+| `codex-as NAME update` | Run the native [Codex updater](docs/codex-as.md#codex-updates) in the shared home |
 | `claude-as NAME [claude arguments...]` | Claude Code as account NAME |
 | `--reserve-5h V`, `--reserve-weekly V` | before NAME: keep V percent of the 5-hour or weekly limit unused for this launch (V from 0 through 100, or `off`) |
 | `-l`, `--list` | the account names, what completion offers |

@@ -4,7 +4,7 @@
 
 # The kit release of this launcher; tests/test_config.py checks it against
 # the first heading of CHANGELOG.md.
-_codex_as_version=0.15.0
+_codex_as_version=0.16.0
 
 # Native Codex gets the caller's umask, variables, cwd and options; the Python
 # launcher writes its own files under umask 077.
@@ -104,8 +104,10 @@ if [ "$#" -eq 0 ] || [ "$1" = --help ] || [ "$1" = -h ]; then
     printf '%s\n' \
         'Credentials: <secrets_dir>/codex-NAME.json (default ~/.secrets; complete JSON, owner-only 0600).' \
         'Account home: <codex_home>/accounts/NAME (default ~/.codex); config/sessions/SQLite shared from <codex_home>.' \
-        'Forwards codex arguments after its own -c file-auth and sqlite_home flags; every command but' \
-        'exec also gets -c check_for_update_on_startup=false and --no-daemon.' \
+        'Account launches forward codex arguments after the file-auth and sqlite_home flags.' \
+        'Except for exec, they also disable the account updater and pass --no-daemon.' \
+        'Interactive starts can offer a shared Codex update. Press Enter to skip or run codex-as NAME update manually.' \
+        'Set check_for_update_on_startup = false in <codex_home>/config.toml to disable the check.' \
         'Root help or version, help, update and completion run as plain codex in <codex_home>.' \
         'Refuses login (not login status), logout, app-server --startup-sign-out, agents, queue, app,' \
         'daemon management and remote/provider/auth overrides; -p NAME uses <codex_home>/NAME.config.toml.' \

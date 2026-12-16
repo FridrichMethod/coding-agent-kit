@@ -1,9 +1,9 @@
 # Installation
 
-coding-agent-kit installs on top of an existing `codex` or `claude` and never
-installs, updates or replaces either. A managed install follows a release
-line or the `main` branch. You can also link a checkout of your own with
-`install.sh`, or link or copy its files.
+Install `codex` or `claude` first. The kit installer leaves both alone.
+During an interactive launch, `codex-as` can [offer a shared Codex update](codex-as.md#codex-updates).
+A managed kit install follows a release line or the `main` branch.
+You can also run `install.sh` in your own checkout, or link or copy its files.
 
 ## Requirements
 

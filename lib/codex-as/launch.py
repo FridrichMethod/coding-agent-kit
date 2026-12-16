@@ -10,18 +10,20 @@ turn, by creator and time when none does but a hook ran, else nothing) and a
 check that Codex ran the hooks.
 """
 
-from contextlib import nullcontext
+from contextlib import closing, nullcontext
 import hashlib
 import importlib.util
 import json
 import os
 from pathlib import Path
 import re
+import select
 import signal
 import stat
 import subprocess
 import sys
 import tempfile
+import termios
 import time
 
 
@@ -145,13 +147,14 @@ class Supervision:
         self.interrupted = None
 
     def forward(self, signum, frame):
+        # A probe or updater may catch the signal and still exit successfully.
+        self.interrupted = self.interrupted or signum
         if self.child is None:
             self.pending.append(signum)
         elif signum == signal.SIGINT and not self.separate_group:
             return
         elif self.child.poll() is None:
             if self.separate_group:
-                self.interrupted = self.interrupted or signum
                 signal_group(self.child, signum)
             else:
                 self.child.send_signal(signum)
@@ -177,14 +180,14 @@ PROBE_TIMEOUT = 10
 REQUEST_TIMEOUT = 120
 
 
-def spawn(command, env, fd=None, *, unattended=False, stdout=subprocess.DEVNULL):
+def spawn(command, env, fd=None, *, unattended=False, stdout=subprocess.DEVNULL, cwd=None):
     """Unattended children get their own process group so signals and deadlines cover native wrappers too."""
     options = {}
     if unattended:
         options = dict(stdin=subprocess.DEVNULL, stdout=stdout, stderr=subprocess.DEVNULL, process_group=0)
     for supervision in SUPERVISION:
         supervision.child = None  # queue signals during exec startup even after a completed version probe
-    child = subprocess.Popen(command, env=env, pass_fds=() if fd is None else (fd,), umask=CALLER_UMASK, **options)
+    child = subprocess.Popen(command, env=env, cwd=cwd, pass_fds=() if fd is None else (fd,), umask=CALLER_UMASK, **options)
     for supervision in SUPERVISION:
         supervision.separate_group = unattended
         supervision.child = child
@@ -195,22 +198,20 @@ def spawn(command, env, fd=None, *, unattended=False, stdout=subprocess.DEVNULL)
 
 
 def check_version(codex, *, unattended):
-    """Keep the native version and its diagnostics out of unattended output, even on refusal."""
+    """Return status and, for a foreground release build, its version. Unattended probes stay quiet."""
     command = [codex, "--version"]
     if not unattended:
         version = subprocess.run(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, text=True, check=False)
-        if not version.returncode:
-            guard.codex_version(version.stdout)
-        return version.returncode
+        return version.returncode, None if version.returncode else guard.codex_version(version.stdout, stable_only=True)
     with spawn(command, None, unattended=True, stdout=subprocess.PIPE) as child:
         try:
             output, _ = child.communicate(timeout=PROBE_TIMEOUT)
             # Even a wrapper that catches the signal and prints a valid version must not start a request.
             if signum := SUPERVISION[-1].interrupted:
-                return -signum
+                return -signum, None
             if not child.returncode:
                 guard.codex_version(output.decode())
-            return child.returncode
+            return child.returncode, None
         except subprocess.TimeoutExpired:
             signal_group(child, signal.SIGKILL)
             guard.fail("Codex version check timed out; no launch performed.")
@@ -218,9 +219,9 @@ def check_version(codex, *, unattended):
             guard.fail("cannot verify Codex version %d.%d.%d or newer; no launch performed." % guard.MINIMUM_VERSION)
 
 
-def run_native(command, env, fd=None, *, timeout=None):
+def run_native(command, env, fd=None, *, timeout=None, cwd=None):
     """Run native Codex; the result is negative for a signal, like Popen.returncode."""
-    child = spawn(command, env, fd, unattended=timeout is not None)
+    child = spawn(command, env, fd, unattended=timeout is not None, cwd=cwd)
     try:
         return child.wait(timeout=timeout)
     except subprocess.TimeoutExpired:
@@ -933,7 +934,78 @@ def start_request(config, account, attempt):
         return launch_account(config, args, reserve.Overrides(), attempt)
 
 
-def launch_account(config, args, reserves, attempt=None):
+def executable(config):
+    codex = config.which("codex")
+    if codex is None:
+        guard.fail("Codex is not installed on PATH." if config.codex == "codex"
+                   else f"the configured codex executable {config.codex} was not found.")
+    return codex
+
+
+def run_in_root(config, codex, args, *, startup_update=False):
+    """An update belongs to the shared installation, even from inside an account shell."""
+    env = os.environ.copy()
+    env["CODEX_HOME"] = str(config.codex_home)
+    env.pop("CODEX_SQLITE_HOME", None)
+    # Keep project-local package manager configuration out of the updater.
+    with Supervision() as supervision:
+        status = run_native([codex, *args], env, cwd="/" if startup_update else None)
+    if startup_update and supervision.interrupted:
+        return -supervision.interrupted
+    return status
+
+
+def offer_update(config, codex, current):
+    """Return None without a menu, zero for Skip, or the native updater's status."""
+    if current is None or not all(os.isatty(fd) for fd in (0, 1, 2)):
+        return None
+    try:
+        if os.tcgetpgrp(0) != os.getpgrp() or select.select([0], [], [], 0)[0]:
+            return None
+        attrs = termios.tcgetattr(0)
+        if not (attrs[3] & termios.ICANON and attrs[0] & termios.ICRNL):
+            return None
+        source = guard.update_source(config, codex)
+        if source is None:
+            return None
+        selected = os.stat(codex)
+    except (OSError, ValueError, RuntimeError, termios.error):
+        # A detached PTY has no foreground group. Ambiguous paths also opt out.
+        return None
+    try:
+        updates = load_module("updates", "codex-as/updates.py")
+    except (OSError, ImportError, SyntaxError):
+        guard.warn(f"incomplete install at {LIB.parent}. Skipping the update check.")
+        return None
+    status = None
+    try:
+        with closing(guard.Terminal()) as tty, updates.offer(config, metadata, source, current) as offer:
+            if offer is None or select.select([tty], [], [], 0)[0]:
+                return None
+            status = 0  # Revalidate on return even if the terminal goes away.
+            # As in Codex, discard partial typeahead just before showing the
+            # choices. A queued '1' without a newline is invisible to select.
+            termios.tcflush(tty, termios.TCIFLUSH)
+            version = ".".join(map(str, current))
+            tty.write(f"codex-as: Codex update available ({version} -> {offer.latest})\n"
+                      "  1. Update now (codex update for all accounts)\n"
+                      "  2. Skip\n"
+                      "  3. Skip until next version\n"
+                      "Choose [2] ", "36")
+            choice = tty.readline().strip()
+            if choice == "3" and not offer.dismiss():
+                guard.warn("could not save the skipped version.")
+            if choice == "1":
+                if not os.path.samestat(selected, os.stat(codex)) or guard.update_source(config, codex) != source:
+                    guard.warn("the Codex installation changed. Skipping this update.")
+                    return 0
+                return run_in_root(config, codex, ["update"], startup_update=True)
+    except (OSError, ValueError, RuntimeError, termios.error):
+        guard.warn("could not check or update Codex. Continuing with the installed version.")
+    return status
+
+
+def launch_account(config, args, reserves, attempt=None, *, allow_update=True):
     if not args or not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_-]*", args[0]):
         guard.fail("invalid account name (ASCII letters, digits, _ or -; no leading -).")
     account, *native_args = args
@@ -951,37 +1023,44 @@ def launch_account(config, args, reserves, attempt=None):
             guard_launch.script(LIB)
         except OSError:
             guard.fail(f"incomplete install at {LIB.parent}")
-    codex = config.which("codex")
-    if codex is None:
-        guard.fail("Codex is not installed on PATH." if config.codex == "codex"
-                   else f"the configured codex executable {config.codex} was not found.")
+    codex = executable(config)
     if plan.rootless:
-        # Help, version, update and completion are the same for every login; an update
-        # installs under CODEX_HOME, so it goes to the root home like plain codex update.
-        env = os.environ.copy()
-        env["CODEX_HOME"] = str(config.codex_home)
-        env.pop("CODEX_SQLITE_HOME", None)
-        with Supervision():
-            return run_native([codex, *native_args], env)
-    guard.preflight(account, plan, config)
+        return run_in_root(config, codex, native_args)
     layout = storage.Layout(guard, account, config, nonblocking=attempt is not None)
+    profiles = storage.profile_files(layout.root, layout.home, plan.profile)
+    check_updates = guard.preflight(account, plan, config, profiles)
     sqlite = storage.shared_sqlite(guard, layout.root, plan.cwd, plan.profile)
     layout.root_check()
     if attempt is not None and not os.path.lexists(layout.target):
         guard.fail(f"no account {account}.")
-    if status := check_version(codex, unattended=attempt is not None):
+    status, current = check_version(codex, unattended=attempt is not None)
+    if status:
         return status
     if guarding:
         directory, marker, record = guarded(config, account, plan, layout)
         if attempt is not None:
             guard.private_metadata(marker)
+    # Validate existing credentials before offering an update, and finish it
+    # before acquiring any account lease or taking a session over.
+    if os.path.lexists(layout.target):
+        guard.credential(layout.target)
+        if allow_update and plan.offer_update and check_updates:
+            status = offer_update(config, codex, current)
+            if status is not None:
+                if status < 0 or status in (128 + sig for sig in RERAISED):
+                    return status
+                if status:
+                    guard.warn("Codex update failed. Continuing with the installed version.")
+                # Even on Skip, files can change while the menu is open.
+                # Resolve the command and validate the launch again, once.
+                return launch_account(config, args, reserves, attempt, allow_update=False)
     env = os.environ.copy()
     env["CODEX_HOME"] = str(layout.home)
     env["CODEX_SQLITE_HOME"] = str(sqlite)
     command = [codex, "-c", 'cli_auth_credentials_store="file"']
     command += ["-c", "sqlite_home=" + json.dumps(str(sqlite), ensure_ascii=False)]
     if plan.mode == "interactive":
-        # Its "Update now" installer would write under the account CODEX_HOME.
+        # The shared launcher already handled updates outside the account home.
         command += ["-c", "check_for_update_on_startup=false"]
         if not plan.no_daemon:
             command.append("--no-daemon")
@@ -990,9 +1069,6 @@ def launch_account(config, args, reserves, attempt=None):
             command += ["-c", hook]
         command.extend(GOALS_OFF)
     command.extend(native_args)
-    # Reject malformed existing secrets before creating runtime metadata.
-    if os.path.lexists(layout.target):
-        guard.credential(layout.target)
     baseline = None
     try:
         alone = layout.acquire()

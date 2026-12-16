@@ -57,6 +57,10 @@ pre-commit run --all-files
   `tests/contract.sh` checks the public contract (see
   [AGENTS.md](../AGENTS.md#public-contract)).
 - [tests/COVERAGE.md](../tests/COVERAGE.md) maps each source file to its tests.
+- `tests/codex-updates.sh` checks release metadata and caching offline. It
+  drives the startup menu with a pseudo-terminal and a fake updater. The
+  `codex-updates` hook runs these checks for changes to the launcher and
+  its update logic.
 - `tests/window.sh` exercises Codex window timing, concurrent attempts and
   end-to-end decisions with a fake native CLI. The `codex-window` hook runs
   these checks for changes to the command and its inputs.

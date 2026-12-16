@@ -15,7 +15,7 @@ supported.
 
 ```
 bin/codex-as, bin/claude-as      launchers (Bash, POSIX sh)
-lib/codex-as/*.py                launch, check, layout, handoff, usage, window, batch, schedule
+lib/codex-as/*.py                launch, check, updates, layout, handoff, usage, window, batch, schedule
 lib/claude-as/*.py               claude-as module: launch
 lib/coding-agent-kit/config.py   the configuration loader both launchers share
 lib/coding-agent-kit/accounts.py the account metadata cache both launchers share

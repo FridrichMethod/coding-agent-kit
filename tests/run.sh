@@ -71,6 +71,7 @@ tests=(
     claude-guard.sh
     account-info.sh
     codex-as.sh
+    codex-updates.sh
     codex-guard.sh
     account-enrollment.sh
     reserve-completion.sh

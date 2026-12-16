@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 import re
 import shlex
+import shutil
 import stat
 import sys
 import uuid
@@ -37,7 +38,7 @@ def fail(message):
 MINIMUM_VERSION = (0, 161, 0)
 
 
-def codex_version(text):
+def codex_version(text, *, stable_only=False):
     """Accept any release from the minimum on; behavior is checked at runtime."""
     match = re.fullmatch(r"codex-cli (\d+)\.(\d+)\.(\d+)(-[0-9A-Za-z.-]+)?", text.strip())
     if not match:
@@ -46,7 +47,51 @@ def codex_version(text):
     # A prerelease precedes its release, so 0.161.0-alpha is below the minimum.
     if (*version, match[4] is None) < (*MINIMUM_VERSION, True):
         fail("Codex version %d.%d.%d or newer is required; found %s." % (*MINIMUM_VERSION, text.strip()))
-    return version
+    return None if stable_only and match[4] else version
+
+
+def link_target(path):
+    """Follow one link without resolving the installer's replaceable current link."""
+    return Path(os.path.abspath(path.parent / path.readlink())) if path.is_symlink() else path
+
+
+def update_source(config, codex):
+    """Only offer releases for an installation the shared 'codex update' can target."""
+    command = Path(codex)
+    if not command.is_absolute() or any(name in os.environ for name in (
+            "CODEX_MANAGED_BY_NPM", "CODEX_MANAGED_BY_BUN", "CODEX_MANAGED_BY_PNPM", "CODEX_MANAGED_BY_VITE_PLUS")):
+        return None
+    exe = command.resolve()
+    standalone = config.codex_home.resolve() / "packages/standalone"
+    if exe.is_relative_to(standalone / "releases"):
+        # The installer switches the visible command and the shared current link.
+        # Respect pinned versions, daemon-only installs and alternate commands.
+        directory = Path(os.environ.get("CODEX_INSTALL_DIR") or config.home / ".local/bin")
+        visible = directory / "codex"
+        targets = {standalone / "current/bin/codex", standalone / "current/codex"}
+        if (directory.is_absolute() and link_target(visible) in targets and visible.resolve() == exe
+                and (command in targets or link_target(command) in targets | {visible})
+                and os.environ.get("CODEX_RELEASE", "") in ("", "latest")
+                and not any(os.environ.get(key) == "1" for key in (
+                    "CODEX_INSTALL_DAEMON_ONLY", "CODEX_INSTALL_DEFER_SELECTION",
+                    "CODEX_INSTALL_IF_LATEST", "CODEX_INSTALL_IF_CURRENT"))):
+            return "standalone"
+        return None
+    # Native Codex finds the package manager on PATH. An explicit Codex
+    # path may select a different Node or Homebrew installation.
+    if command.parts[-2:] != ("bin", "codex"):
+        return None
+    prefix = command.parent.parent
+    if (exe == prefix / "lib/node_modules/@openai/codex/bin/codex.js"
+            and all(shutil.which(name) == str(command.parent / name) for name in ("npm", "node"))
+            and all(Path(value) == prefix for key, value in os.environ.items() if key.lower() == "npm_config_prefix")
+            and "bun" not in os.environ.get("npm_execpath", "")
+            and "bun/" not in os.environ.get("npm_config_user_agent", "")):
+        return "npm"
+    if (sys.platform == "darwin" and prefix in (Path("/opt/homebrew"), Path("/usr/local"))
+            and exe.is_relative_to(prefix / "Caskroom/codex") and shutil.which("brew") == str(command.parent / "brew")):
+        return "brew"
+    return None
 
 
 # Native Codex 0.161-0.163 options that take a value (root, resume, fork, exec, review).
@@ -87,7 +132,7 @@ COMMANDS = {
 }
 # git-credential's OPERATION values (codex-rs/cli/src/git_credential.rs, 0.169.0).
 OPERATIONS = {"get", "store", "erase", "capability"}
-# The launcher sets these; the update check is off because its installer writes under CODEX_HOME.
+# The launcher sets these. Only the shared home can run the native updater.
 FIXED_KEYS = {"cli_auth_credentials_store", "sqlite_home", "check_for_update_on_startup"}
 # Replaces the ChatGPT login with an agent identity.
 FEATURES = {"use_agent_identity"}
@@ -133,6 +178,7 @@ class Plan:
     ignore_user_config: bool = False  # --ignore-user-config: no hook trust records
     worktree: bool = False  # --worktree: the session runs in a Git worktree Codex manages, not in cwd
     everywhere: bool = False  # exec resume --all: --last continues a session of any directory
+    offer_update: bool = False  # an interactive start without an initial prompt
 
     @property
     def continued(self):
@@ -231,6 +277,7 @@ def arguments(args, config):
     command, target, last, query, show_all, everywhere = None, None, False, False, False, False
     no_daemon, others, words, unknown, bare, profile, forked = False, False, [], [], False, None, False
     hooks_override = hooks_disabled = goals_on = ephemeral = ignore_user_config = worktree = schema = False
+    has_prompt = False
     known = 0  # how many unknown options came before the subcommand
     i = 0
     while i < len(args):
@@ -239,6 +286,8 @@ def arguments(args, config):
         if arg == "--":
             if command in {"resume", "fork", "exec-resume"} and target is None and i < len(args):
                 target = args[i]
+                i += 1
+            has_prompt |= any(args[i:])
             if command == "git-credential" and i < len(args):
                 words.append(args[i])  # its OPERATION from 0.169.0; before, clap refuses any word here
             break
@@ -284,8 +333,9 @@ def arguments(args, config):
             unknown.append(flag)
             continue
         else:
-            if root and arg not in COMMANDS:
+            if root and (arg not in COMMANDS or (arg == "app" and not DESKTOP)):
                 words.append(arg)  # a root prompt
+                has_prompt |= bool(arg)
             if root:
                 if arg in {"login", "logout"} and not harmless(arg, args[i:]):
                     fail("unsupported subcommand; login and logout revoke the account's tokens "
@@ -313,6 +363,8 @@ def arguments(args, config):
                 target = arg
             else:
                 words.append(arg)
+                if command in {"resume", "fork"}:
+                    has_prompt |= bool(arg)
                 # An option this scan does not know may have taken the word as its value (--cloud-skills-snapshot).
                 schema |= command == "app-server" and words == [arg] and arg in SCHEMAS and len(unknown) == known
                 if words == ["help"] and command in UNGUARDED - {"remote-control"} or (
@@ -359,12 +411,15 @@ def arguments(args, config):
     picking = command == "resume" and resume_id is None and not query
     # The picker and --last list this directory's sessions unless --all.
     scope = None if not picking else "all" if show_all else cwd
+    # Like native Codex, never interrupt an initial prompt with an update question.
+    # With --last, the first positional after resume or fork is itself the prompt.
+    offer_update = form == "interactive" and not (unknown or has_prompt or (last and target) or ignore_user_config)
     return Plan(mode, cwd, command, resume_id, target_id if command in {"fork", "exec-resume"} else None,
                 scope, last and picking, others, no_daemon, rootless, tuple(unknown),
                 profile if profile is not None and PROFILE.fullmatch(profile) else None,
                 forked=forked or command == "fork", query=query, form=form, hooks_override=hooks_override,
                 hooks_disabled=hooks_disabled, goals_on=goals_on, ephemeral=ephemeral,
-                ignore_user_config=ignore_user_config, worktree=worktree, everywhere=everywhere)
+                ignore_user_config=ignore_user_config, worktree=worktree, everywhere=everywhere, offer_update=offer_update)
 
 
 
@@ -572,11 +627,11 @@ def project_layers(cwd):
             if parent == top or top in parent.parents}
 
 
-def config_sources(root, cwd, profile=None):
+def config_sources(root, cwd, profiles):
+    """Validate the layers and honor a startup update opt-out in any of them."""
+    check_updates = True
     user = {root / "config.toml", Path("/etc/codex/config.toml"), Path("/etc/codex/managed_config.toml"),
-            Path("/etc/codex/requirements.toml")}
-    if profile is not None:
-        user.add(root / (profile + ".config.toml"))
+            Path("/etc/codex/requirements.toml"), *profiles}
     project = project_layers(cwd)
     for path in sorted(user | project):
         if not path.exists():
@@ -587,12 +642,15 @@ def config_sources(root, cwd, profile=None):
             except tomllib.TOMLDecodeError as error:
                 fail(f"{path}: TOML this Python cannot check ({error}); no launch performed.")
         settings(cfg, project=path not in user)
+        if cfg.get("check_for_update_on_startup", True) is not True:
+            check_updates = False
         if path.name in {"requirements.toml", "managed_config.toml"} and cfg.get("cli_auth_credentials_store", "file") != "file":
             fail("administrator credential-store policy conflicts with file authentication; no switch performed.")
     # Codex still loads/enforces its own system, workspace and cloud policies.
+    return check_updates
 
 
-def preflight(account, plan, config):
+def preflight(account, plan, config, profiles):
     expected = config.codex_home
     allowed = (expected, expected / "accounts" / account)
     if "CODEX_HOME" in os.environ:
@@ -617,7 +675,7 @@ def preflight(account, plan, config):
     conflicts = [name for name in names if name in os.environ]
     if conflicts:
         fail("authentication/endpoint environment conflict: " + ", ".join(conflicts) + " (values hidden).")
-    config_sources(expected, plan.cwd, plan.profile)
+    return config_sources(expected, plan.cwd, profiles)
 
 
 def private_metadata(path):

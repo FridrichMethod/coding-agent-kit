@@ -77,6 +77,12 @@ repos:
         language: script
         pass_filenames: false
         files: ^(bin/codex-as|lib/(codex-as|coding-agent-kit)/.*|tests/(codex-as\.sh|test_codex_as\.py|test_codex_sharing_native\.py|fixtures/(zsh|bash)_aliases))$
+      - id: codex-updates
+        name: Codex release checks and interactive updates (offline fixtures)
+        entry: tests/codex-updates.sh
+        language: script
+        pass_filenames: false
+        files: ^(bin/codex-as|lib/(codex-as/(check|launch|updates)|coding-agent-kit/(accounts|config))\.py|tests/(codex-updates\.sh|test_codex_(updates|update_prompt|guard)\.py))$
       - id: codex-guard
         name: codex-as with usage reserves (in process, and one launch per form against a fake Codex)
         entry: tests/codex-guard.sh --hook

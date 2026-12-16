@@ -8,7 +8,10 @@ codex-as work resume --last
 codex-as ayting exec --json "Check the tests"
 ```
 
-Existing accounts launch directly. Missing accounts require confirmation, followed by native device login in an empty temporary `CODEX_HOME`; after saving complete JSON credentials, the original command continues. No sourcing or separate initialization step is needed.
+For existing accounts, `codex-as` can [offer an update](#codex-updates)
+before the session starts. For a new account it asks for confirmation,
+runs native device login in an empty temporary `CODEX_HOME`, saves the
+credentials and continues the original command.
 
 The launcher's [own options](account-launchers.md#own-options) include
 offline account queries. `codex-as --list` (`-l`) prints account names,
@@ -17,6 +20,50 @@ offline account queries. `codex-as --list` (`-l`) prints account names,
 `--show-config` identifies the configuration file, native executable,
 `<codex_home>` and `<secrets_dir>`. These queries never start Codex or
 open a credential.
+
+## Codex updates
+
+When a newer stable version is available, `codex-as work` can ask before
+opening the session. The same prompt applies to interactive `resume` and
+`fork`. Choose a number and press Enter.
+
+| Choice | Effect |
+| --- | --- |
+| `1` | Run the configured `codex update` in the shared `<codex_home>`, then start the requested account with the installed CLI. |
+| `2` or Enter | Skip once. The next eligible launch can ask again. |
+| `3` | Skip this version for all accounts using the same release source. A newer release can prompt again. |
+
+The updater runs from `/` before any session takeover, without account
+arguments or `CODEX_SQLITE_HOME`. After the menu the launcher checks the
+executable, configuration and account again. An ordinary update failure
+prints a warning and continues if the CLI is still usable. An interruption
+cancels the launch.
+
+To turn off startup checks, set `check_for_update_on_startup = false` at
+the top level of `<codex_home>/config.toml`. An opt-out in a selected
+profile, project, system or managed file checked by the launcher also
+wins. To update manually, use `codex-as work update`. It works without
+opening that account. The kit's [own updates](install.md#managed-install)
+are separate.
+
+Checks require an existing account, a foreground terminal on all three
+streams and a supported stable installation. As in Codex, the menu
+discards partial input typed before the choices appear. An initial prompt such as
+`codex-as work "review this"`, an unknown option, enrollment, `exec`,
+`review`, queries and window operations skip the check. The launcher
+recognizes a standalone command that follows the shared `current` link,
+the macOS Homebrew cask and a standard global npm installation. A pinned
+binary or a different package manager prefix on `PATH` skips the offer.
+Your package manager's own settings still control where it installs.
+
+The check reads public release metadata from GitHub for standalone and
+npm installs. For npm it also checks that the registry has the release.
+For Homebrew it uses the cask API. It sends no account credentials.
+The lookup has a two-second deadline. The private cache under
+`${XDG_STATE_HOME:-~/.local/state}/coding-agent-kit/updates/` is shared
+across accounts per source. A successful check lasts 20 hours. Failed
+lookups defer another attempt for five minutes. A busy lock, unavailable
+cache or failed lookup lets the session start without a menu.
 
 ## Window starts
 
@@ -318,9 +365,9 @@ takeover fixture, and 0.155.1 also fails the refresh writeback test and lacks
   environment or configuration checks; the argument refusals below still apply
   first, so `codex-as NAME -c chatgpt_base_url=URL --help` is refused. A help flag later in the
   command line may belong to a program Codex runs, so it uses the account as
-  usual. An account's own
-  `update` would install under its `CODEX_HOME`, and the update prompt is
-  turned off in account launches for the same reason.
+  usual. Account sessions disable the native startup check because the
+  account's `CODEX_HOME` differs from the shared installation root.
+  The [launcher prompt](#codex-updates) keeps updates in the shared home.
 - Refused: `login` and `logout`, which revoke the account's tokens (`login
   status` and their `--help` pass), and `app-server --startup-sign-out`,
   which signs the account out and revokes its tokens as `logout` does;
@@ -624,7 +671,8 @@ followed.
 `codex-as NAME ARGS...` aims to behave like logging in natively as NAME and
 running `codex ARGS...`. What still differs:
 
-- The refusals above, and the update prompt turned off in account launches.
+- The refusals above and a [shared update prompt](#codex-updates) before
+  the account session starts.
 - With a usage reserve on, the guard's hooks, goals turned off, and the
   refusals of [usage reserves](account-launchers.md#codex-as-with-a-reserve).
 - Account launches never use a daemon, so `queue` and `agents`, which need

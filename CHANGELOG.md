@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.16.0
+
+- Interactive `codex-as` launches can offer a stable Codex update before
+  starting the requested session. Choose to run the native updater in the
+  shared home, skip once or skip that release across accounts. Enter skips.
+  Set `check_for_update_on_startup = false` in the shared Codex configuration
+  to opt out. See [Codex updates](docs/codex-as.md#codex-updates).
+- Manual file-by-file installs should include `lib/codex-as/updates.py`.
+  The managed install includes it automatically. Claude Code still manages
+  its own updates.
+
 ## 0.15.0
 
 ### Breaking changes

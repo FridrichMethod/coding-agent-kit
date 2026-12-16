@@ -176,6 +176,19 @@ class LaunchForms(Fixture):
                 with self.subTest(args=args):
                     self.assertEqual(self.plan(args).form, form)
 
+    def test_only_an_interactive_start_without_an_initial_prompt_can_offer_an_update(self):
+        for args in ([], ["-m", "test"], ["--model=exec"], ["-i", "a.png"], ["resume"], ["resume", UUID],
+                     ["resume", "--last"], ["fork", "--", UUID], ["fork", "--last"], ["--no-daemon"]):
+            with self.subTest(args=args):
+                self.assertTrue(self.plan(args).offer_update)
+        for args in (["go"], ["--", "-x"], ["go", "resume"], ["--model", "test", "go"],
+                     ["resume", "--last", "go"], ["fork", "--last", "--", "go"], ["resume", UUID, "go"],
+                     ["fork", "--", UUID, "go"], ["resume", UUID, "--", "go"], ["--future"],
+                     ["exec"], ["e", "resume", UUID], ["review"], ["update"], ["completion", "bash"],
+                     ["doctor"], ["--help"], ["resume", "-h"], ["mcp", "list"], ["--version"]):
+            with self.subTest(args=args):
+                self.assertFalse(self.plan(args).offer_update)
+
     def test_exec_s_image_option_takes_every_word_after_it(self):
         """codex-cli 0.169.0: exec's -i/--image takes every following word up to an option (`<FILE>...`), so a
         help, resume or fork word after it is an image and Codex reads the prompt from stdin, in a new session;

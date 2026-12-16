@@ -21,6 +21,7 @@ LAYOUT='100755 bin/codex-as
 100755 bin/claude-as
 100644 lib/codex-as/launch.py
 100644 lib/codex-as/check.py
+100644 lib/codex-as/updates.py
 100644 lib/codex-as/layout.py
 100644 lib/codex-as/handoff.py
 100644 lib/codex-as/usage.py
