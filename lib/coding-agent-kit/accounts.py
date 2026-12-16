@@ -51,11 +51,11 @@ Files under directory(config), with their writers:
                             both keep a stored window that has not reset against an
                             older reading, and read, merge and write it with no lock.
 and under directory(config, name="guard"), beside the launches' state:
-    codex-usage-NAME.json   the Codex account's attested usage, which only the
-                            reserve guard reads, from two writers: the guard at a
-                            prompt or tool event, and codex-as after a run whose
-                            hooks named turns, both from the turns of their own
-                            launch through usage.keep(), with no lock.
+    codex-usage-NAME.json   the Codex account's attested usage for reserves and
+                            window starts. The guard at a prompt or tool event and
+                            codex-as after a run both write through usage.keep()
+                            from the turns named by their own launch's hooks.
+    codex-usage-NAME.lock   serializes those writers across JSON replacement.
 Times in them come from a token, a Codex rollout or the status line, never
 from the launcher's clock; one from year 10000 on is ignored.
 """

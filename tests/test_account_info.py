@@ -7,8 +7,10 @@ login or the network.
 """
 
 import base64
+import fcntl
 import importlib.util
 import json
+import multiprocessing
 import os
 from pathlib import Path
 import re
@@ -1265,6 +1267,18 @@ def reading(seen_at, used, minutes=10080, resets=OURS, secondary=None):
     return {"primary": slot(used, minutes, resets), "secondary": secondary, "seen_at": seen_at}
 
 
+def delayed_writer(path, ready, resume):
+    """Pause one writer after its read, just before it replaces the old snapshot."""
+    def replace(dest, data):
+        ready.set()
+        if not resume.wait(10):
+            raise TimeoutError
+        return accounts.write(dest, data)
+
+    store = SimpleNamespace(read=accounts.read, write=replace)
+    usage.keep(store, path, TAG, reading(NOW - 60, 95, resets=NOW - 45), NOW, REL_A, "old")
+
+
 class Merged(unittest.TestCase):
     """usage.merged and usage.keep: the account's attested usage, guard/codex-usage-NAME.json."""
 
@@ -1278,6 +1292,7 @@ class Merged(unittest.TestCase):
         self.dir.mkdir()
         self.dir.chmod(0o700)
         self.path = self.dir / "codex-usage-A.json"
+        self.lock = self.path.with_suffix(".lock")
         self.events = self.dir / "window-events"
         self.pending = self.events / "pending"
 
@@ -1302,7 +1317,7 @@ class Merged(unittest.TestCase):
         check(reading(NOW - 398, 2, 300), True)
         check(reading(NOW - 397, 3, 300), False)
         check(reading(NOW - 97, 3, 300), False)  # timestamp-only rewrite
-        check(reading(NOW - 96, 4, 300, OURS + usage.SLACK), False)
+        check(reading(NOW - 96, 4, 300, OURS + usage.SLACK), True)
         check(reading(NOW - 95, 5, 300, OURS - 1), True)
         check(reading(NOW - 94, 6, 300, OURS + usage.SLACK), True)
         check(reading(NOW - 93, 80), True)  # the five-hour window survives the merge
@@ -1326,8 +1341,31 @@ class Merged(unittest.TestCase):
         self.assertTrue(self.keep(snapshot))
         self.pending.unlink()
         self.assertFalse(self.keep(reading(NOW, 21, resets=THEIRS)))
-        self.assertFalse(self.keep(reading(NOW + 1, 20, resets=OURS + 17)))
+        self.assertFalse(self.keep(reading(NOW + 1, 20, resets=OURS + usage.SLACK)))
         self.assertFalse(self.pending.exists())
+
+    def test_window_events_correct_an_imminent_reset_even_at_unchanged_usage(self):
+        self.events.mkdir()
+        self.assertTrue(self.keep(reading(NOW - 60, 20, resets=NOW + 1)))
+        self.pending.unlink()
+        revised = reading(NOW, 20, resets=NOW + 61)
+        self.assertTrue(self.keep(revised))
+        self.assertEqual(self.stored()["usage"], revised)
+        self.assertTrue(self.pending.exists())
+
+    def test_window_events_small_corrections_cannot_accumulate_silently(self):
+        self.events.mkdir()
+        self.assertTrue(self.keep(reading(NOW - 20, 20)))
+        self.pending.unlink()
+        for step in range(1, usage.SLACK + 1):
+            self.assertFalse(self.keep(reading(NOW - 20 + step, 20, resets=OURS + step)))
+        self.assertFalse(self.pending.exists())
+        self.assertTrue(self.keep(reading(NOW - 8, 20, resets=OURS + usage.SLACK + 1)))
+        self.assertTrue(self.pending.exists())
+        self.pending.unlink()
+        for step in range(1, 7):
+            self.assertTrue(self.keep(reading(NOW - 8 + step, 20 + step, resets=OURS + usage.SLACK + 1 + step)))
+        self.assertTrue(self.pending.exists())
 
     def test_window_events_never_target_a_replacement_guard_directory(self):
         self.events.mkdir()
@@ -1440,10 +1478,11 @@ class Merged(unittest.TestCase):
 
     def test_reset_time_jitter_is_no_change(self):
         stored = reading(NOW - 10, 50.0)
-        for resets in (OURS + 17, OURS - usage.TOLERANCE, OURS + usage.TOLERANCE):
+        for resets in (OURS - usage.SLACK, OURS + usage.SLACK):
             with self.subTest(resets=resets - OURS):
                 self.assertIsNone(usage.merged(stored, reading(NOW, 50.0, resets=resets), NOW))
-        for incoming in (reading(NOW, 50.0, resets=OURS + usage.TOLERANCE + 1), reading(NOW, 51.0), reading(NOW, 50.0, resets=None)):
+        for incoming in (reading(NOW, 50.0, resets=OURS - usage.SLACK - 1), reading(NOW, 50.0, resets=OURS + 17),
+                         reading(NOW, 50.0, resets=OURS + usage.TOLERANCE), reading(NOW, 51.0), reading(NOW, 50.0, resets=None)):
             with self.subTest(incoming=incoming):
                 self.assertEqual(usage.merged(stored, incoming, NOW), incoming)
         # Another length is another window: the stored one stays beside it, and the reading is new.
@@ -1481,7 +1520,71 @@ class Merged(unittest.TestCase):
         self.assertFalse(self.keep(reading(NOW, 41.0)))
         self.assertFalse(self.keep(reading(NOW + 10, 41.0), now=NOW + 10))
         self.assertEqual((self.stored()["usage"]["seen_at"], self.stored()["launch"]), (NOW, launch))
-        self.assertEqual(os.listdir(self.dir), ["codex-usage-A.json"])
+        self.assertEqual(set(self.dir.iterdir()), {self.path, self.lock})
+        self.assertEqual(stat.S_IMODE(self.lock.stat().st_mode), 0o600)
+
+    def test_concurrent_writers_cannot_replace_a_new_reset_with_an_old_one(self):
+        context = multiprocessing.get_context("spawn")
+        ready, resume = context.Event(), context.Event()
+        writer = context.Process(target=delayed_writer, args=(self.path, ready, resume))
+        with patch.dict(os.environ, {"HOME": str(self.dir.parent)}, clear=True):
+            writer.start()
+        newer = reading(NOW, 1, resets=NOW + 604800)
+        sleep = time.sleep
+
+        def release(delay):
+            resume.set()  # the newer writer is waiting for the older writer's lock
+            sleep(delay)
+
+        try:
+            self.assertTrue(ready.wait(15))
+            with patch.object(time, "sleep", release):
+                self.assertTrue(self.keep(newer))
+        finally:
+            resume.set()  # without serialization the old write runs last
+            writer.join(15)
+        self.assertEqual(writer.exitcode, 0)
+        self.assertEqual(self.stored()["usage"], newer)
+
+    def test_busy_writer_wait_is_bounded_and_does_not_hold_up_another_account(self):
+        self.lock.touch(mode=0o600)
+        snapshot = reading(NOW, 20)
+        with self.lock.open("r+b") as stream:
+            fcntl.flock(stream, fcntl.LOCK_EX)
+            with patch.object(time, "monotonic", side_effect=[0, 1]):
+                self.assertFalse(self.keep(snapshot))
+            self.assertFalse(self.path.exists())
+            self.assertTrue(self.keep(snapshot, path=self.dir / "codex-usage-B.json"))
+        self.assertTrue(self.keep(snapshot))
+
+    def test_writer_rejects_unsafe_locks(self):
+        target = self.dir.parent / "unrelated"
+        target.write_text("unchanged")
+        target.chmod(0o600)
+        for link in (self.lock.symlink_to, self.lock.hardlink_to):
+            link(target)
+            with self.assertRaises((ValueError, OSError)):
+                self.keep(reading(NOW, 20))
+            self.assertFalse(self.path.exists())
+            self.lock.unlink()
+        self.assertEqual(target.read_text(), "unchanged")
+        self.lock.touch(mode=0o660)
+        self.lock.chmod(0o660)
+        with self.assertRaises(ValueError):
+            self.keep(reading(NOW, 20))
+        self.assertFalse(self.path.exists())
+
+    def test_writer_does_not_use_a_replaced_lock(self):
+        acquire = fcntl.flock
+
+        def replaced(fd, flags):
+            acquire(fd, flags)
+            self.lock.unlink()
+            self.lock.touch(mode=0o600)
+
+        with patch.object(fcntl, "flock", replaced):
+            self.assertFalse(self.keep(reading(NOW, 20)))
+        self.assertFalse(self.path.exists())
 
     def test_keep_replaces_another_owner_s_reading_and_an_unusable_file(self):
         five = slot(60.0, 300, NOW + 600)
@@ -1541,7 +1644,7 @@ class Merged(unittest.TestCase):
         self.path.mkdir()
         with self.assertRaises(OSError):
             self.keep(snapshot)
-        self.assertEqual((os.listdir(self.dir), os.listdir(self.path)), ([self.path.name], []))
+        self.assertEqual((set(self.dir.iterdir()), os.listdir(self.path)), ({self.path, self.lock}, []))
 
     def test_keep_never_stores_a_time_ahead_of_the_clock(self):
         for seen_at in (NOW + usage.SLACK + 1, NOW + 3600, float(NOW), True, None, str(NOW)):
@@ -1954,7 +2057,7 @@ class Remember(unittest.TestCase):
             self.assertEqual(plan["accounts"]["A"], {"state": state, "next_at": reset + 15 if state == "waiting" else None})
 
         check(0, 20, "error", True)  # reset beyond the five-hour window plus clock slack
-        check(20, 21, "waiting", True)  # the same reset is plausible at the new observation time
+        check(20, 20, "waiting", True)  # identical windows, but now the reset is plausible
         check(21, 22, "waiting", False)
         check(22, 23, "error", True, slot(23, 300, reset))  # duplicate length
         check(23, 24, "waiting", True)

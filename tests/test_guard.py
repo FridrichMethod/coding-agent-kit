@@ -960,7 +960,7 @@ class Codex(Fixture):
             self.assertEqual(self.answer(kind, launch, self.codex_event(replied, kind, T1)), OK)
         name = Path(launch.state).name
         self.assertEqual(sorted(set(os.listdir(self.guard_dir)) - before),
-                         sorted([f"{name}.ran.prompt", f"{name}.ran.tool", "codex-usage-lab.json"]))
+                         sorted([f"{name}.ran.prompt", f"{name}.ran.tool", "codex-usage-lab.json", "codex-usage-lab.lock"]))
         self.assertEqual(self.notes(launch), f"o {TAG}\nt {T1} {REL}\n")
         self.assertEqual(self.temporary_files(), [])
 
@@ -1481,7 +1481,7 @@ class Codex(Fixture):
         low = self.rollout(turn(T1, NOW - 60, slot(50, 10080), end=False), thread=THREAD)
         high = self.rollout(turn(T2, NOW - 40, slot(95, 10080), end=False), thread=THREAD2)
         usage = guard.module("usage")
-        for case in ("a guard directory with mode 0755", "a directory in the file's place", "keep fails to write",
+        for case in ("a guard directory with mode 0755", "a directory in the file's place", "keep fails to write", "busy writer",
                      "keep raises an error of another kind", "the sweep after the write fails"):
             launch = self.launch("codex-as", weekly="10")
             self.turns_file(launch)
@@ -1495,6 +1495,8 @@ class Codex(Fixture):
                     stack.callback(self.guard_dir.chmod, 0o700)
                 elif case == "the sweep after the write fails":
                     stack.enter_context(patch.object(guard, "sweep", side_effect=RuntimeError("boom")))
+                elif case == "busy writer":
+                    stack.enter_context(patch.object(usage, "_lock_writer", return_value=False))
                 else:
                     error = OSError(errno.ENOSPC, os.strerror(errno.ENOSPC)) if case == "keep fails to write" \
                         else RuntimeError("boom")

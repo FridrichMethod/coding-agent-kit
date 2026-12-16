@@ -25,6 +25,7 @@ LAYOUT='100755 bin/codex-as
 100644 lib/codex-as/handoff.py
 100644 lib/codex-as/usage.py
 100644 lib/codex-as/window.py
+100644 lib/codex-as/batch.py
 100644 lib/claude-as/launch.py
 100644 lib/coding-agent-kit/config.py
 100644 lib/coding-agent-kit/accounts.py
