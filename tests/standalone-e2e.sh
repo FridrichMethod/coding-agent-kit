@@ -317,6 +317,10 @@ run window-preview codex-as --start-window A --dry-run
 expect window-preview 0 'codex-as: A: disabled'
 run window-disabled codex-as --start-window A
 expect window-disabled 0 ''
+run windows-preview codex-as --windows
+expect windows-preview 0 ''
+run windows-plan codex-as --windows --plan
+expect windows-plan 0 'No known target'
 # The 0.7 names and short forms answer as the older spellings do: the
 # same exit status and the same bytes as the run named on the left.
 for pair in 'list -l' 'list --list' 'labels --labels' 'info -i' 'info --info'; do

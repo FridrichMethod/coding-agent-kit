@@ -30,9 +30,10 @@ import time
 LIB = Path(os.path.realpath(__file__)).parent.parent
 
 
-def load_module(name, path):
+def load_module(name, path, **dependencies):
     spec = importlib.util.spec_from_file_location("codex_as_" + name, LIB / path)
     module = importlib.util.module_from_spec(spec)
+    vars(module).update(dependencies)
     spec.loader.exec_module(module)
     return module
 
@@ -56,7 +57,7 @@ except (OSError, ImportError, SyntaxError):
 # as the first argument and by exact match; the older spellings stay accepted.
 QUERIES = {"--list": "--list-accounts", "-l": "--list-accounts", "--labels": "--account-labels",
            "--info": "--account-info", "-i": "--account-info"}
-OPTIONS = {*QUERIES, *QUERIES.values(), "--show-config", "--start-window", "--window-plan",
+OPTIONS = {*QUERIES, *QUERIES.values(), "--show-config", "--start-window", "--window-plan", "--windows",
            "--help", "-h", "--version", "-V", "-v"}
 # A dash word that is safe to echo back in the hint, as bin/codex-as checks it.
 PLAIN = re.compile(r"-[A-Za-z0-9_=.,:/@+-]*")
@@ -288,7 +289,7 @@ def recorded(layout, raw, state):
             if usage.tag(storage.owner(raw)) == notes[0]:
                 tag = notes[0]
                 usage.keep(metadata, Path(os.path.dirname(state)) / f"codex-usage-{layout.name}.json", notes[0],
-                           snapshot, time.time(), rel, os.path.basename(state))
+                           snapshot, None, rel, os.path.basename(state))
         except (OSError, ValueError, TypeError, KeyError, AttributeError, IndexError, UnicodeError, RecursionError):
             pass
     return snapshot, viewed, tag
@@ -799,17 +800,86 @@ def after_guarded(plan, account, state, marker, threads, begun, ended, *, show_b
     return missing is None
 
 
-def main(args):
+def configuration():
     config = settings.load()
     for warning in config.warnings:
         guard.warn(warning)
+    return config
+
+
+def window_module(name):
+    try:
+        return load_module(name, f"codex-as/{name}.py", usage=usage)
+    except (OSError, ImportError, SyntaxError):
+        guard.fail(f"incomplete install at {LIB.parent}")
+
+
+def windows(mode):
+    """The user manager calls the same batch as --now, after acknowledging its event."""
+    launcher = LIB.parent / "bin/codex-as"
+
+    def reconcile(action):
+        try:
+            config = configuration()
+            window = window_module("window")
+            batch = window_module("batch")
+        except (OSError, ValueError) as error:
+            guard.report(error)
+            return None
+        if mode in ("--enable", "--event"):
+            installed = config.home / ".local/bin/codex-as"
+            if (config.file != config.home / ".config/coding-agent-kit/config.toml"
+                    or config.state_dir != config.home / ".local/state/coding-agent-kit"
+                    or not installed.is_file() or not os.access(installed, os.X_OK)
+                    or not installed.samefile(launcher)):
+                guard.fail("scheduling requires ~/.local/bin/codex-as and the default config and state paths.")
+        if mode == "--enable":
+            if not any(enabled for _, enabled in config.window_start):
+                guard.fail("configure at least one [window_start.NAME] before enabling scheduled checks.")
+            try:
+                metadata.directory(config, name="guard", check=True)
+            except FileNotFoundError:
+                guard.fail("run a normal guarded Codex session before enabling scheduled checks.")
+
+        def snapshot():
+            enrolled = guard.accounts(config.secrets_dir)
+            return window.plan_accounts(config, enrolled, metadata, reserve)["accounts"]
+
+        return batch.reconcile(snapshot, launcher, mode=action)
+
+    if mode in ("--dry-run", "--now", "--plan"):
+        result = reconcile(mode)
+        if result is None:
+            return 1
+        target, failed = result
+        if mode == "--plan":
+            print("Next target " + reserve.timestamp(target) if target is not None else "No known target")
+        return int(failed)
+    if sys.platform != "linux" or not os.access("/usr/bin/systemctl", os.X_OK):
+        guard.fail("window scheduling requires Linux with systemctl and a systemd user manager.")
+    try:
+        return window_module("schedule").command(settings.user_home(), mode, reconcile)
+    except OSError as error:
+        guard.fail(f"window schedule failed ({error.strerror or error}).")
+
+
+def main(args):
     # Only a guarded launch passes a guard on: inherited guard variables never reach a child.
     guard_launch.clear(os.environ)
+    if args and args[0] == "--windows":
+        if len(args) == 1:
+            return windows("--dry-run")
+        if len(args) != 2 or args[1] not in ("--dry-run", "--now", "--plan", "--enable", "--disable", "--status"):
+            guard.fail("usage: codex-as --windows [--dry-run|--now|--plan|--enable|--disable|--status]")
+        return windows(args[1])
+    if args and args[0] in ("--window-event", "--window-signal"):
+        if (len(args) != 1 or not os.environ.get("INVOCATION_ID")
+                or os.environ.get("SYSTEMD_EXEC_PID") != str(os.getpid())):
+            guard.fail("internal window event requires a systemd service.")
+        return windows("--event" if args[0] == "--window-event" else "--signal")
+    config = configuration()
     if args and args[0] in ("--start-window", "--window-plan"):
-        try:
-            window = load_module("window", "codex-as/window.py")
-        except (OSError, ImportError, SyntaxError):
-            guard.fail(f"incomplete install at {LIB.parent}")
+        window = window_module("window")
         if args[0] == "--window-plan":
             if len(args) != 1:
                 guard.fail("usage: codex-as --window-plan")

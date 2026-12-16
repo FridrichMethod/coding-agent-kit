@@ -778,7 +778,7 @@ def failed(kind, tool, account, name, state=None):
 
 
 def answer(kind, event, launch, now):
-    """The answer to one hook event of KIND; EVENT is its parsed stdin, NOW the wall clock."""
+    """Answer one event. NOW is an explicit replay time or None for the live clock."""
     try:
         if kind not in KINDS:
             raise ValueError(f"unknown event {kind}")
@@ -789,7 +789,9 @@ def answer(kind, event, launch, now):
             if kind == "tool" and launch.marker:
                 mark(launch.marker)
             readings, blind = codex_view(kind, event, launch, now)
-        else:
+        if now is None:
+            now = time.time()
+        if launch.tool != "codex-as":
             if kind != "prompt":
                 mark(launch.state + ".reply", str(int(now)))
             readings, blind = claude_readings(launch), claude_blind(launch, now)
@@ -816,7 +818,7 @@ def handle(kind, raw, env, now):
         return OK
     if kind == "status":
         try:
-            return 0, status(raw, launch, now), ""
+            return 0, status(raw, launch, time.time() if now is None else now), ""
         except Exception:
             return OK
     if kind not in KINDS:
@@ -881,7 +883,7 @@ def main(argv=None):
             raw = sys.stdin.buffer.read()  # always drained, so the native never writes into a closed pipe
         except Exception:
             raw = None
-        code, out, err = handle(kind, raw, os.environ, time.time())
+        code, out, err = handle(kind, raw, os.environ, None)
     except KeyboardInterrupt:
         code, out, err = interrupted(kind, os.environ)
     if not emit(sys.stdout, out) and kind == "tool" and code == 0:

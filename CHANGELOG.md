@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.14.0
+
+- `codex-as --windows` previews configured accounts together. Use `--plan`
+  for the earliest target or `--now` to check all due accounts once.
+  Each eligible account can spend quota. The single-account command,
+  offline JSON plan and per-window defaults are unchanged.
+- On Linux, `codex-as --windows --enable` opts this user into an
+  [event-driven schedule](docs/codex-as.md#scheduled-window-starts).
+  Check it with `--status` and stop it with `--disable`. Installation,
+  updates and configuration alone never enable delivery.
+- Corrected reset times and recovered readings survive the usage cache's
+  write limit. A short per-account lock serializes concurrent updates.
+  Each saved change to a reset can now notify an interested consumer,
+  including a small change saved with a new usage percentage.
+- Manual file-by-file installs need `lib/codex-as/batch.py` and
+  `lib/codex-as/schedule.py` for these commands.
+
 ## 0.13.0
 
 - `codex-as --window-plan` prints the next useful check for each opted-in

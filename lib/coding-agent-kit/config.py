@@ -357,12 +357,17 @@ def window_start(path, item, warnings):
     return tuple(sorted(entries))
 
 
-def load():
-    private_group.cache_clear()  # one listing of the accounts per run, never one from an earlier load
+def user_home():
+    """Resolve the user's home even when a broken configuration needs to be disabled."""
     value = os.environ.get("HOME", "")
     if not Path(value).is_absolute():
         raise ConfigError("HOME must be set to an absolute path.")
-    home = Path(value)
+    return Path(value)
+
+
+def load():
+    private_group.cache_clear()  # one listing of the accounts per run, never one from an earlier load
+    home = user_home()
     explicit = os.environ.get(VARIABLE, "")
     if explicit:
         path = Path(explicit)

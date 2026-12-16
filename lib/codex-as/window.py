@@ -9,10 +9,11 @@ import stat
 import time
 
 
-spec = importlib.util.spec_from_file_location("codex_as_window_usage",
-                                              Path(os.path.realpath(__file__)).with_name("usage.py"))
-usage = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(usage)
+# launch.py supplies its existing usage module. Standalone imports load the sibling.
+if "usage" not in globals():
+    spec = importlib.util.spec_from_file_location("codex_as_window_usage", Path(__file__).resolve().with_name("usage.py"))
+    usage = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(usage)
 
 SECONDS = {name: minutes * 60 for minutes, name in usage.WINDOW_NAMES.items()}
 DELAY = 15

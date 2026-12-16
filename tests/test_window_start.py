@@ -211,6 +211,55 @@ class WindowStart(unittest.TestCase):
         self.assertEqual(self.path.read_bytes(), before)
         self.assertFalse((self.kit.root / "accounts").exists())
 
+    def test_batch_reads_the_configured_names_and_only_starts_the_due_account(self):
+        self.kit.configure(RESERVES + WEEKLY + "[window_start.other]\nweekly = true\n"
+                           "[window_start.disabled]\nweekly = false\n")
+        self.kit.credential("other", "other-user", fixture.WORKSPACE)
+        self.kit.trusted()
+        self.reading(slot(10080, self.now - 60))
+        self.reading(slot(10080, self.now + 600), slot(300, self.now - 60), account="other", owner=fixture.TAG_B)
+        before = snapshot(self.kit.home)
+
+        def run(*args):
+            result = self.kit.run_codex("--windows", *args, env=self.reply(slot(10080, self.now + 603000)))
+            self.assertEqual(result.returncode, 0, result.stderr)
+            return result.stdout
+
+        preview = run()
+        self.assertEqual(run("--dry-run"), preview)
+        self.assertEqual(len(preview.splitlines()), 2)
+        self.assertIn("A: due", preview)
+        self.assertIn("other: waiting", preview)
+        self.assertIn(fixture.launch.reserve.timestamp(self.now - 45), run("--plan"))
+        self.assertEqual(snapshot(self.kit.home), before)
+        self.assertFalse(self.kit.record.exists())
+        self.assertIn("A: confirmed", run("--now"))
+        self.assertEqual(len(self.kit.recorded()["hooks"]), 1)
+        self.assertIn(fixture.launch.reserve.timestamp(self.now + 615), run("--plan"))
+        self.assertEqual(run("--now"), "")
+        self.assertFalse(self.kit.record.exists())
+        self.assertFalse((self.kit.home / ".config/systemd").exists())
+
+    def test_batch_and_private_flags_fail_closed(self):
+        self.reading(slot(10080, self.now - 60))
+        self.kit.trusted()
+        for args in (["--windows", "--signal"], ["--windows", "--event"], ["--windows", "--Now"],
+                     ["--window-event"], ["--window-signal"], ["--windows", "--now", "private"]):
+            result = self.kit.run_codex(*args, env={"INVOCATION_ID": "test", "SYSTEMD_EXEC_PID": "0"})
+            self.assertEqual(result.returncode, 2, args)
+            self.assertNotIn("private", result.stderr)
+            self.assertFalse(self.kit.record.exists())
+        (self.kit.kit / "lib/codex-as/batch.py").unlink()
+        result = self.kit.run_codex("--windows", "--now")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("incomplete install", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+        self.assertFalse(self.kit.record.exists())
+        self.assertIn("weekly", self.check("--dry-run").stdout)
+
+    def test_window_commands_share_the_launcher_usage_reader(self):
+        self.assertIs(fixture.launch.window_module("window").usage, fixture.launch.usage)
+
     def test_reserve_flags_cannot_disable_protection_and_a_different_login_does_not_send(self):
         self.reading(slot(10080, self.now - 60), owner=fixture.TAG_B)
         self.kit.trusted()

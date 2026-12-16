@@ -108,14 +108,12 @@ can then create an empty 0600 `pending` file inside it. The marker covers
 all accounts and is a request to recalculate. Other guard files are private
 implementation details.
 
-The kit signals a new, lost or recovered timed reading, a different owner or set of
-supported windows, a change in reset availability or a shift of more than
-five seconds between saved readings, and a decrease in usage that could
-release a reserve. A routine increase in usage with unchanged timing
-needs no wakeup. Events coalesce until the consumer removes `pending`.
-Notifications are best effort. Small successive shifts can accumulate,
-and a service-side change is visible here only after a local guarded
-session records it.
+The kit signals a new, lost or recovered timed reading, a change in owner
+or supported windows, any saved change to a reset, and a decrease in usage
+that could release a reserve. An increase with unchanged timing needs no
+wakeup. Events coalesce until the consumer removes `pending`. Notifications
+are best effort. A service-side change is visible here only after a local
+guarded session records it.
 
 Watch for the presence of `pending`. Remove it **before** reading the plan
 and check again for its presence after processing, so concurrent updates
@@ -123,6 +121,67 @@ survive. Replan on user startup, on changes to the window configuration,
 after each attempt and at the earliest known time. Never immediately
 rearm an unchanged, past-due failure. Preserve the other accounts' targets.
 Removing the empty subscription directory stops notifications.
+
+## Scheduled window starts
+
+Use [one configuration file](configuration.md#codex-window-starts) for all
+accounts. The enabled `[window_start.NAME]` entries select the accounts and
+windows for both manual and scheduled checks. No command in the installer
+enables delivery. Use only one scheduler and one host per login and workspace.
+
+| Command | Behavior |
+| --- | --- |
+| `codex-as --windows` or `codex-as --windows --dry-run` | Preview every enabled name, state and known target in UTC offline. |
+| `codex-as --windows --plan` | Print the earliest target in UTC or `No known target` offline. |
+| `codex-as --windows --now` | Run one batch. Each eligible account can spend quota. |
+| `codex-as --windows --enable` | Enable systemd delivery. A due account can spend quota immediately. |
+| `codex-as --windows --status` | Check whether the watch is active and compare the loaded timer to its saved date. |
+| `codex-as --windows --disable` | Stop delivery without changing the account policy, usage or attempt history. |
+
+The first three commands work without systemd. An account failure can
+produce a nonzero exit alongside useful results for other names. Both
+batches use a local snapshot and launch `--start-window NAME` in parallel
+only for due names. Each child checks the current login, reserves and
+attempt record again. A batch reads back the deadlines after attempts.
+A start still due after a failed launch waits for another event. A recorded
+attempt stays protected even when the reply could not be confirmed.
+
+### Linux setup
+
+Use a Linux user session with systemd 248 or newer, the installed
+`~/.local/bin/codex-as`, `~/.config/coding-agent-kit/config.toml` and
+the default state under `~/.local/state`. The units follow the installed
+link through updates. Their PATH includes `~/.local/bin`, `/usr/local/bin`,
+`/usr/bin` and `/bin`. Configure an absolute Codex executable if needed.
+First run a [guarded session](account-launchers.md#starting-a-codex-usage-window)
+so there is a trusted reading. Stop any external scheduler before enabling.
+
+`--enable` writes user units in `~/.config/systemd/user` and enables
+`coding-agent-kit-codex-windows.path`. At user manager startup the watch
+requests a fresh check. Check `--status` after the initial check finishes.
+Use `journalctl --user -u coding-agent-kit-codex-windows.service` for failures.
+Rerun `--enable` to request another decision.
+
+The manager holds a single absolute `OnCalendar` date with `AccuracySec=1s`
+in `$XDG_RUNTIME_DIR/systemd/user/coding-agent-kit-codex-alarm.timer.d/next.conf`.
+The target already includes the 15-second margin. With no known date the
+timer watches only for clock changes. A configuration change or a timer
+event creates the same marker as a changed reading. The watch consumes
+the marker before planning so another change during a request survives.
+There is no periodic polling or resident kit process.
+
+After a failed initial query with no future deadline, one recovery check
+runs 90 seconds later. A timer reload, restart or verification failure
+gets one retry after one second. This retry touches only the timer.
+If both tries fail the service reports the error and keeps the intended
+date for diagnosis. Check `--status` and the journal before intervening.
+
+The [timer](https://www.freedesktop.org/software/systemd/man/latest/systemd.timer.html)
+does not wake sleeping hardware. It catches up on resume. With no running
+user manager, the next initial check runs when that manager starts.
+[Lingering](https://www.freedesktop.org/software/systemd/man/latest/loginctl.html)
+lets the user's services run after logout and start at boot. It is a
+separate host setting affecting all of the user's services.
 
 ## Daemon takeover
 
@@ -457,17 +516,20 @@ arguments:
   from. The guard writes it at an event whose view holds a general-family
   snapshot of the launch's own turns, and codex-as after a run from the turns
   its hooks named, when the login after the run is the one the launch started
-  with. The newest reading by `seen_at` wins; a window that the newest
-  snapshot does not name stays while its reset lies ahead; unchanged windows
-  (reset times up to 120 seconds apart count as unchanged) are written again
-  only 300 seconds apart; a reading stamped more than 5 seconds ahead of this
+  with. A short lock on `codex-usage-NAME.lock` serializes the read, merge
+  and replacement. A writer waiting more than half a second skips that
+  save. The newest saved `seen_at` wins. A window omitted by the newest
+  snapshot stays while its reset lies ahead. For 300 seconds, equal usage
+  with at most five seconds of reset jitter relative to the last saved
+  reading can skip a write if planning validity is unchanged. A larger
+  correction or recovered reading bypasses this limit. The 120-second
+  tolerance applies only to attempts and confirmations.
+  A reading stamped more than 5 seconds ahead of this
   host's clock is never stored, and one stored that way gives way to the next
   reading. `owner` is the first 16 hex digits of the SHA-256 of the login's
   ChatGPT user and workspace: a launch reads the file only when it names the
   launch's login, or whatever it names when the launch has no readable
-  `turns` file, and a write replaces another login's reading. The file has
-  no lock, so two hooks that write it at the same instant can let the older
-  reading stand until the next event. Nothing else writes it, a launch
+  `turns` file, and a write replaces another login's reading. Nothing else writes it, a launch
   without a reserve never opens it, and removing it is always safe, though
   a session of the account that still holds the old reading in its own
   turns writes that reading back at its next prompt or tool call, so such

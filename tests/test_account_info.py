@@ -1523,6 +1523,22 @@ class Merged(unittest.TestCase):
         self.assertEqual(set(self.dir.iterdir()), {self.path, self.lock})
         self.assertEqual(stat.S_IMODE(self.lock.stat().st_mode), 0o600)
 
+    def test_window_events_delayed_hook_reads_the_clock_after_locking(self):
+        # A hook waited while a second one saved a newer, valid reading.
+        newer = reading(NOW + 6, 1, resets=NOW + 604800)
+        self.assertTrue(self.keep(newer, now=NOW + 6))
+        old = reading(NOW - 41, 90, resets=NOW - 40)
+        clock = [NOW]
+        acquire = usage._lock_writer
+
+        def delayed(fd):
+            clock[0] += 6
+            return acquire(fd)
+
+        with patch.object(usage, "_lock_writer", delayed), patch.object(time, "time", lambda: clock[0]):
+            self.assertFalse(self.keep(old, now=None))
+        self.assertEqual(self.stored()["usage"], newer)
+
     def test_concurrent_writers_cannot_replace_a_new_reset_with_an_old_one(self):
         context = multiprocessing.get_context("spawn")
         ready, resume = context.Event(), context.Event()

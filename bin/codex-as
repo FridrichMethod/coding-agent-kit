@@ -4,7 +4,7 @@
 
 # The kit release of this launcher; tests/test_config.py checks it against
 # the first heading of CHANGELOG.md.
-_codex_as_version=0.13.0
+_codex_as_version=0.14.0
 
 # Native Codex gets the caller's umask, variables, cwd and options; the Python
 # launcher writes its own files under umask 077.
@@ -168,6 +168,13 @@ case $_codex_as_name in
         # Bash may inherit nocasematch. Only the exact standalone query is valid.
         if [ "$1" = --window-plan ] && [ "$#" -eq 1 ]; then
             _codex_as_name=query
+        fi
+        ;;
+    --window-event | --window-signal)
+        # Private service entry points follow the same installed link across updates.
+        if [ "$#" -eq 1 ] && [ -n "${INVOCATION_ID:-}" ] && [ "${SYSTEMD_EXEC_PID:-}" = "$$" ] &&
+            { [ "$1" = --window-event ] || [ "$1" = --window-signal ]; }; then
+            _codex_as_name=event
         fi
         ;;
     --windows | --windows=*)

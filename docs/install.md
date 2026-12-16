@@ -31,6 +31,11 @@ line or the `main` branch. You can also link a checkout of your own with
   Usage reserves need no Node.
 - Optional: bash-completion or zsh for account-name completion.
 
+The optional [Codex window schedule](codex-as.md#scheduled-window-starts)
+follows the installed launcher. Installation and updates never enable it.
+If you opted in, run `codex-as --windows --disable` before uninstalling,
+moving the launcher or switching to a version without these commands.
+
 ## Managed install
 
 Choose what each update installs. The managed root remembers the selection.

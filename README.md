@@ -75,7 +75,7 @@ flowchart LR
 | `codex-as` | Codex CLI 0.161.0 or newer, with or without usage reserves; no upper limit |
 | `claude-as` | Claude Code; enrolment captures the token automatically with 2.1.296 and asks you to paste it with other versions; usage reserves need 2.1.296 or newer; no upper limit |
 | Helpers | Node.js 22 or newer; Git is optional for the status line. Usage reserves need no Node. |
-| Optional | bash-completion or zsh for account-name completion |
+| Optional | bash-completion or zsh for account-name completion. Linux systemd 248+ for user scheduling. |
 
 [Installation requirements](docs/install.md#requirements) has the details, also on removing a 0.6 `install.ps1` install from Windows.
 
@@ -141,6 +141,7 @@ claude-as --label personal "me@example.com"
 | `-i NAME`, `--info NAME` | the last-seen details of one account, offline: email, plan and usage for Codex, label and usage for Claude |
 | `codex-as --start-window NAME [--dry-run]` | [Start an opted-in Codex window](docs/account-launchers.md#starting-a-codex-usage-window) with a small request when due. Uses quota. Preview offline with `--dry-run`. |
 | `codex-as --window-plan` | Read [the next check per opted-in account](docs/codex-as.md#window-plan-and-change-notifications) as JSON offline. |
+| `codex-as --windows` | [Preview configured accounts](docs/codex-as.md#scheduled-window-starts) offline, run due checks with `--now`, or manage an optional Linux user timer. |
 | `claude-as --label NAME [LABEL]` | sets a Claude label, asks for it, or clears it with an empty one |
 | `--show-config` | the configuration in effect |
 | `-h`, `--help` | the help |
@@ -156,7 +157,8 @@ One optional TOML file (`CODING_AGENT_KIT_CONFIG`, otherwise
 `${XDG_CONFIG_HOME:-~/.config}/coding-agent-kit/config.toml`) moves paths,
 names executables and sets usage reserves globally or per account
 (`[usage_reserve]`). [Window starts](docs/configuration.md#codex-window-starts)
-are off by default. Only `--start-window` can submit a window start request.
+are off by default. `--start-window NAME`, `--windows --now` and
+`--windows --enable` can use quota. Installing the kit never schedules work.
 Without a file the launchers use the defaults below.
 
 ```toml

@@ -15,7 +15,7 @@ supported.
 
 ```
 bin/codex-as, bin/claude-as      launchers (Bash, POSIX sh)
-lib/codex-as/*.py                codex-as modules: launch, check, layout, handoff, usage, window
+lib/codex-as/*.py                launch, check, layout, handoff, usage, window, batch, schedule
 lib/claude-as/*.py               claude-as module: launch
 lib/coding-agent-kit/config.py   the configuration loader both launchers share
 lib/coding-agent-kit/accounts.py the account metadata cache both launchers share
@@ -80,6 +80,7 @@ and by exact match, in every spelling, aliases included, which no release drops:
 `-h`/`--help`, `-V`/`-v`/`--version`, `-l`/`--list`/`--list-accounts`, `--labels`/`--account-labels`,
 `-i`/`--info`/`--account-info NAME`, `codex-as --start-window NAME [--dry-run]`,
 `codex-as --window-plan` and its [notification contract](docs/codex-as.md#window-plan-and-change-notifications),
+`codex-as --windows [--dry-run|--now|--plan|--enable|--disable|--status]`,
 `claude-as --label`/`--set-label`
 and `--show-config`, with their outputs and exit codes (`--version` prints
 `coding-agent-kit X.Y.Z (FORM)`, FORM being `managed vX.Y.Z, channel X.Y`,
@@ -152,11 +153,15 @@ The kit runs on what a host already has and stays small enough to audit.
 - Managed install with `install.sh --managed --channel main` or `--channel MAJOR.MINOR`. Update with `"${XDG_DATA_HOME:-$HOME/.local/share}/coding-agent-kit/current/install.sh" --update` and remove with `--uninstall [--purge]`.
 - Run the tests: `./tests/run.sh` (CI: `--ci`)
 - Run one suite: `tests/config.sh`, `tests/codex-as.sh`, `tests/account-enrollment.sh`, `tests/account-info.sh`, `tests/standalone-e2e.sh`, `tests/managed-install.sh`, `tests/contract.sh`; usage reserves: `tests/reserves.sh`, `tests/guard.sh`, `tests/claude-guard.sh`, `tests/codex-guard.sh`, `tests/reserve-completion.sh`
-- Check Codex window starts offline with `tests/window.sh`. Only the
-  explicit `--start-window` command can initiate a request for a configured
-  window. Keep plans and previews offline and preserve the guard and per-login
-  claim. Consumers own the optional window-events directory and remove the
-  pending file before planning. A notification failure cannot affect a launch.
+- Check Codex window starts offline with `tests/window.sh`. The kit owns
+  account selection from config, batch execution and optional systemd user
+  scheduling. Keep account names and deployment policy in the consumer's
+  configuration. Both manual and automatic batches delegate due accounts
+  to `--start-window NAME`. Keep previews offline and preserve the guard,
+  per-login claim and per-account writer lock. Consume pending events before
+  planning. Timer retries must never repeat model requests. The optional
+  Linux user units require systemd 248+. Never enable scheduling during
+  installation, update, login or tests on the real host.
 - Run checks: `pre-commit run --all-files`
 
 ## Verification

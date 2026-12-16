@@ -728,7 +728,8 @@ def keep(accounts, path, owner, snapshot, now, rollout, launch):
     Path; OWNER the tag of the launch's login; ROLLOUT and LAUNCH say where the reading came from
     (REL, the base name of the launch's state). ValueError when PATH is not an absolute
     codex-usage-NAME.json in an owned, real 0700 directory, or OWNER is no tag. Nothing is written
-    when SNAPSHOT's seen_at is no int or lies more than SLACK seconds after NOW. A file that
+    when SNAPSHOT's seen_at is no int or lies more than SLACK seconds after NOW. Pass None
+    for the live clock, sampled under the writer lock, or an explicit time for replay. A file that
     ACCOUNTS cannot read counts as absent, and another owner's usage as none: both are replaced.
     OSError when the write fails. A busy writer can defer a save to the next event."""
     path = Path(path)
@@ -740,13 +741,19 @@ def keep(accounts, path, owner, snapshot, now, rollout, launch):
     if not _private_directory(folder):
         raise ValueError(f"{path.parent}: not an owned, real directory with permissions 0700")
     seen = snapshot.get("seen_at") if isinstance(snapshot, dict) else None
-    if type(seen) is not int or seen > now + SLACK:
+    if type(seen) is not int:
         return False
     # Atomic replacement changes the JSON inode. Lock a stable sibling across the whole update.
     lock = path.with_suffix(".lock")
     fd = os.open(lock, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
     try:
         if not _lock_writer(fd) or not os.path.samestat(os.fstat(fd), lock.lstat()):
+            return False
+        # After a slow rollout scan, a concurrent writer's timestamp may exceed
+        # the event's original clock by more than SLACK without any clock skew.
+        if now is None:
+            now = time.time()
+        if seen > now + SLACK:
             return False
         try:
             data = accounts.read(path)

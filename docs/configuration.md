@@ -206,10 +206,11 @@ five_hour = false
 
 Both fields are optional TOML booleans and default to `false`. Each
 `[window_start.NAME]` applies only to that Codex account. There is no global
-opt-in. `codex-as --window-plan` lists enabled names. Only a call to
-`codex-as --start-window NAME` can spend quota on a window start.
-The kit installs no schedule. To turn off
-future starts, remove the table or set both fields to `false`.
+opt-in. `codex-as --windows` previews enabled names offline. Use
+`--window-plan` for JSON. Manual and [scheduled checks](codex-as.md#scheduled-window-starts)
+both use this selection and delegate each due request to `--start-window NAME`.
+Only explicit scheduling on one host enables automatic requests.
+To stop future starts for one name, remove its table or set both fields to `false`.
 
 The command needs a configured reserve on at least one window, since
 the guard supplies usage readings for the login that produced them.

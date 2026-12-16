@@ -24,7 +24,7 @@ Valid local credentials launch immediately. A missing account lists existing acc
 
 Claude setup-token tokens typically last one year and do not renew automatically. They support model requests, with no guarantee for Remote Control or claude.ai connectors; local MCP remains usable. [Official documentation](https://code.claude.com/docs/en/authentication)
 
-Confirmation and login I/O use a separate `/dev/tty`, preserving the final stdin/stdout/stderr, cwd, arguments, and exit code. A missing account is refused without a controlling terminal; there is no `--yes`. The wrapper's [own options](#own-options) never start a login. Only `codex-as --start-window` can launch a model request among them. Root help, version, `help`, `update` and `completion` run without the account.
+Confirmation and login I/O use a separate `/dev/tty`, preserving the final stdin/stdout/stderr, cwd, arguments, and exit code. A missing account is refused without a controlling terminal; there is no `--yes`. The wrapper's [own options](#own-options) never start a login. `--start-window NAME`, `--windows --now` and `--windows --enable` can spend quota. Root help, version, `help`, `update` and `completion` run without the account.
 
 ## Own options
 
@@ -39,6 +39,7 @@ Each launcher has a few options of its own. They count only as the first argumen
 | `-i NAME`, `--info NAME` | `--account-info NAME` | the last-seen details of one account ([account metadata](#account-metadata)) |
 | `codex-as --start-window NAME [--dry-run]` | | one [Codex window check](#starting-a-codex-usage-window), with a quota-consuming request only when enabled and due |
 | `codex-as --window-plan` | | [offline JSON](codex-as.md#window-plan-and-change-notifications) for all enabled Codex accounts |
+| `codex-as --windows [ACTION]` | | [preview all configured windows, run due checks or manage a Linux schedule](codex-as.md#scheduled-window-starts) |
 | `--show-config` | | the configuration in effect ([configuration](configuration.md)) |
 | `claude-as --label NAME [LABEL]` | `claude-as --set-label NAME [LABEL]` | sets a Claude label, asks for it, or clears it with an empty one |
 
@@ -46,6 +47,7 @@ The help lists only the primary spellings. `-h` and `--help` ignore later
 arguments. If the arguments to `--start-window` do not match the form
 above, `codex-as` prints
 `codex-as: expected --start-window NAME [--dry-run].` and exits 2.
+An invalid `--windows` action also exits 2 and lists the accepted actions.
 An invalid `NAME` in an otherwise valid command gets the usual invalid
 account name error, as do extra arguments to the other options in the table.
 
@@ -119,17 +121,14 @@ buy a reset or redeem one.
 3. Preview with `codex-as --start-window work --dry-run`. This reads local
    state without waiting, opening a credential, writing files or starting
    Codex. A due preview still requires login and guard checks at launch.
-4. Use `codex-as --window-plan` to get an absolute time. Have your scheduler
-   wake once for the earliest target, read the plan again and invoke
-   `codex-as --start-window work` only if due. Read the new plan after the
-   request. [Watch for changed readings](codex-as.md#window-plan-and-change-notifications)
-   to move an alarm without polling. Use the same home, configuration and
-   state directories, with `codex-as`, `codex` and Python 3.11+ on `PATH`.
-   Schedule one name per login and workspace. Splitting windows across
-   aliases can send two prompts at one reset. The kit installs no scheduled
-   job and starts no background service.
+4. Use `codex-as --windows` for a preview of every enabled name. To
+   run all due checks now, use `codex-as --windows --now`. For automatic
+   checks, [enable the user timer](codex-as.md#scheduled-window-starts)
+   on one Linux host or use the [offline plan and notifications](codex-as.md#window-plan-and-change-notifications)
+   with your own scheduler. Keep one name per login and workspace.
+   Splitting windows across aliases can send two prompts at one reset.
 
-The command normally exits immediately. Within a minute of its target
+The single-account command normally exits immediately. Within a minute of its target
 (reset time plus 15 seconds), it can wait up to 60 seconds and then recheck
 the reading. If both enabled windows have expired, one prompt covers them.
 An active reserve on the other window can delay the attempt. A 100% reserve
@@ -143,7 +142,7 @@ account or launch errors and unconfirmed attempts return a failure status.
 After an uncertain outcome, use `--dry-run` and check Usage in Codex.
 The kit keeps its attempt record even after a timeout or missing reply
 so repeated checks cannot replay the same reset. A normal guarded request
-can provide the next reading. To stop, remove the scheduler entry or
+can provide the next reading. To stop, use `codex-as --windows --disable`, remove an external schedule or
 disable the corresponding [settings](configuration.md#codex-window-starts).
 A check that is already running uses the settings it read at startup.
 
@@ -409,7 +408,7 @@ Privacy: emails and labels appear in completion previews, screen shares and reco
 
 ## Completion, installation, and concurrency
 
-`install.sh` links the zsh completions into `PREFIX/share/zsh/site-functions`, which must be on `fpath` before `compinit` runs (with oh-my-zsh, before it is sourced; the installer prints the line), and the Bash completions into the bash-completion user directory, `${BASH_COMPLETION_USER_DIR:-${XDG_DATA_HOME:-~/.local/share}/bash-completion}/completions`, where bash-completion autoloads them. For the first argument Bash runs `codex-as --list-accounts` or `claude-as --list-accounts` and zsh `--account-labels`, which adds each account's email or label as its description, so the launchers must be on `PATH`; the listing enumerates only safe filenames and metadata, without reading credentials, running the native CLI, or using the network, and an invalid configuration offers nothing. Corrupt contents are detected at startup. A first argument that starts with `-` completes the [own options](#own-options) instead. After `-i`, `--info` or `--account-info`, and `claude-as --label` or `--set-label`, the next argument completes account names the same way, in zsh in the group `Codex accounts` or `Claude accounts`. `codex-as --start-window` also completes accounts, followed only by the optional `--dry-run`. The completions call `--list-accounts` and `--account-labels`, the spellings every release from 0.3.0 on accepts, so a shell opened before an update or after a rollback keeps completing. Before `NAME`, `--reserve-5h` and `--reserve-weekly` complete their values (`off` and every tenth percentage, then every whole percentage that matches what is typed) and then the remaining flag or the account names. In an ordinary launch, later arguments first complete the supported scope, then delegate to existing native completion when available; Bash hands the native completion the command line from `NAME` on, with the cursor, the current and the previous word adjusted to it.
+`install.sh` links the zsh completions into `PREFIX/share/zsh/site-functions`, which must be on `fpath` before `compinit` runs (with oh-my-zsh, before it is sourced; the installer prints the line), and the Bash completions into the bash-completion user directory, `${BASH_COMPLETION_USER_DIR:-${XDG_DATA_HOME:-~/.local/share}/bash-completion}/completions`, where bash-completion autoloads them. For the first argument Bash runs `codex-as --list-accounts` or `claude-as --list-accounts` and zsh `--account-labels`, which adds each account's email or label as its description, so the launchers must be on `PATH`; the listing enumerates only safe filenames and metadata, without reading credentials, running the native CLI, or using the network, and an invalid configuration offers nothing. Corrupt contents are detected at startup. A first argument that starts with `-` completes the [own options](#own-options) instead. After `-i`, `--info` or `--account-info`, and `claude-as --label` or `--set-label`, the next argument completes account names the same way, in zsh in the group `Codex accounts` or `Claude accounts`. `codex-as --start-window` also completes accounts, followed only by the optional `--dry-run`. `codex-as --windows` completes its six actions. The completions call `--list-accounts` and `--account-labels`, the spellings every release from 0.3.0 on accepts, so a shell opened before an update or after a rollback keeps completing. Before `NAME`, `--reserve-5h` and `--reserve-weekly` complete their values (`off` and every tenth percentage, then every whole percentage that matches what is typed) and then the remaining flag or the account names. In an ordinary launch, later arguments first complete the supported scope, then delegate to existing native completion when available; Bash hands the native completion the command line from `NAME` on, with the cursor, the current and the previous word adjusted to it.
 
 fzf-tab, when present, uses the same candidates; normal Tab works without fzf. New terminals load the new completions; nothing appends source or PATH lines to rc files. Installation only creates links and triggers no real initialization, login, or model requests.
 
