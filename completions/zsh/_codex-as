@@ -37,6 +37,7 @@ if ((i == CURRENT)) && [[ $words[CURRENT] == -* ]]; then
             '--show-config:show the configuration in effect'
             '--window-plan:show window start times as JSON offline'
             '--start-window:start a usage window if due (consumes quota)'
+            '--windows:manage configured window starts'
         )
     fi
     ((${flags[(Ie)--reserve-5h]})) && suggestions+=('--reserve-5h:keep this percentage of the 5-hour limit')
@@ -53,6 +54,18 @@ if ((i == CURRENT)) || { ((i == 2 && CURRENT == 3)) && [[ $words[2] == (--info|-
     names=("${(@)names:#}")
     names=("${(@)names/$'\t'/:}")
     ((${#names})) && _describe -t accounts 'Codex accounts' names
+    return
+fi
+if ((i == 2 && CURRENT == 3)) && [[ $words[2] == --windows ]]; then
+    suggestions=(
+        '--dry-run:preview each account offline'
+        '--now:start due windows (consumes quota)'
+        '--plan:show the next check offline'
+        '--enable:enable systemd checks (can consume quota)'
+        '--disable:stop systemd checks'
+        '--status:show systemd status'
+    )
+    _describe -t options 'codex-as options' suggestions
     return
 fi
 if ((i == 2 && CURRENT == 4)) && [[ $words[2] == --start-window ]]; then

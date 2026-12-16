@@ -33,7 +33,7 @@ FLAGS = ["--reserve-5h", "--reserve-weekly"]
 # What a dash word in argument 1 offers: the own options, then the reserve flags.
 OPTIONS = {
     "codex-as": ["--help", "--version", "--list", "--info", "--labels", "--show-config", "--window-plan",
-                 "--start-window", *FLAGS],
+                 "--start-window", "--windows", *FLAGS],
     "claude-as": ["--help", "--version", "--list", "--info", "--labels", "--label", "--show-config", *FLAGS],
 }
 FLAG_DESCRIPTIONS = {"--reserve-5h": "--reserve-5h:keep this percentage of the 5-hour limit",
@@ -44,6 +44,7 @@ DESCRIBED = {
                  "--labels:list the accounts with their emails", "--show-config:show the configuration in effect",
                  "--window-plan:show window start times as JSON offline",
                  "--start-window:start a usage window if due (consumes quota)",
+                 "--windows:manage configured window starts",
                  *FLAG_DESCRIPTIONS.values()],
     "claude-as": ["[options|claude-as options|sorted]", "--help:show this help", "--version:show the kit version",
                   "--list:list the account names", "--info:show the last-seen details of an account",
@@ -214,7 +215,7 @@ class Behaviour:
                     self.assertOffers(tool, ["--r"], FLAGS)
                     self.assertOffers(tool, ["--reserve-w"], ["--reserve-weekly"])
                     self.assertOffers(tool, ["--reserve-5h"], ["--reserve-5h"])
-                    self.assertOffers(tool, ["--win"], ["--window-plan"] if tool == "codex-as" else [])
+                    self.assertOffers(tool, ["--win"], ["--window-plan", "--windows"] if tool == "codex-as" else [])
                     self.assertOffers(tool, ["--e"], [])
                 else:
                     # zsh matches the candidates against the word itself.
@@ -240,6 +241,23 @@ class Behaviour:
                         self.assertOffers(tool, [*words, "1"], [VALUES, OFF, *FULL[1:]])
                     # A dash word is no value: a flag where the value goes would be taken for it.
                     self.assertOffers(tool, [*words, "-"], [])
+        self.assertOffline()
+
+    def test_windows_offers_only_modes_without_listing_accounts(self):
+        prelude = NATIVE_STANDINS[self.shell].format("codex")
+        if self.shell == "bash":
+            modes = ["--dry-run", "--now", "--plan", "--enable", "--disable", "--status"]
+            self.assertOffers("codex-as", ["--windows", "--d"], ["--dry-run", "--disable"], prelude)
+        else:
+            modes = ["[options|codex-as options|sorted]", "--dry-run:preview each account offline",
+                     "--now:start due windows (consumes quota)", "--plan:show the next check offline",
+                     "--enable:enable systemd checks (can consume quota)", "--disable:stop systemd checks",
+                     "--status:show systemd status"]
+        self.assertOffers("codex-as", ["--windows", ""], modes, prelude)
+        for words in (["--windows", "--now", ""], ["--windows", "--enable", ""], ["--windows=now", ""],
+                      ["--reserve-weekly", "off", "--windows", ""]):
+            self.assertOffers("codex-as", words, [], prelude)
+        self.assertOffers("claude-as", ["--windows", ""], [])
         self.assertOffline()
 
     def test_start_window_completes_an_account_then_only_dry_run(self):
@@ -319,6 +337,7 @@ class Behaviour:
             # Without flags, as before.
             ("codex-as", ["A"], ["exec", ""]),
             ("codex-as", ["A"], ["--window-plan", ""]),
+            ("codex-as", ["A"], ["--windows", ""]),
             ("claude-as", ["work"], ["--model", ""]),
         ]
         for tool, kit, native in cases:
@@ -514,8 +533,8 @@ class RealZshCompletion(Installed, unittest.TestCase):
             self.skipTest("zsh has no zpty module")
         driver = write(self.base / "driver.zsh", ZPTY_DRIVER)
         lines = ["codex-as --reserve-5h ", "codex-as --reserve-weekly 40 --reserve-5h 10 ", "claude-as --reserve-5h off ",
-                 "claude-as --", "codex-as --reserve-5h 10 --", "codex-as --win", "codex-as --start-window ",
-                 "codex-as --start-window A --d"]
+                 "claude-as --", "codex-as --reserve-5h 10 --", "codex-as --window-", "codex-as --windows --s",
+                 "codex-as --start-window ", "codex-as --start-window A --d"]
         result = run(["zsh", "-f", driver, self.zsh_site, *lines],
                      self.env | {"TERM": "dumb", "PS1": "READY> "}, self.base, timeout=60)
         self.assertEqual((result.returncode, result.stderr), (0, ""), result.stdout)
@@ -534,7 +553,8 @@ class RealZshCompletion(Installed, unittest.TestCase):
             "codex-as --reserve-weekly 40 --reserve-5h 10 ": ACCOUNTS["codex-as"],
             "claude-as --reserve-5h off ": ACCOUNTS["claude-as"],
             "claude-as --": sorted(OPTIONS["claude-as"]),
-            "codex-as --win": [],
+            "codex-as --window-": [],
+            "codex-as --windows --s": [],
             "codex-as --start-window ": ACCOUNTS["codex-as"],
             "codex-as --start-window A --d": [],
             # One flag left: completed in place, without a listing.
@@ -543,7 +563,8 @@ class RealZshCompletion(Installed, unittest.TestCase):
         self.assertTrue(echoes["codex-as --reserve-5h 10 --"].startswith("codex-as --reserve-5h 10 --reserve-weekly "),
                         echoes)
         self.assertTrue(echoes["codex-as --start-window A --d"].startswith("codex-as --start-window A --dry-run "), echoes)
-        self.assertTrue(echoes["codex-as --win"].startswith("codex-as --window-plan "), echoes)
+        self.assertTrue(echoes["codex-as --window-"].startswith("codex-as --window-plan "), echoes)
+        self.assertTrue(echoes["codex-as --windows --s"].startswith("codex-as --windows --status "), echoes)
         self.assertOffline(listed=True)
 
 

@@ -1025,6 +1025,8 @@ class Launchers(unittest.TestCase):
                     self.assertNotIn(gone, result.stdout)
                 if tool == "codex-as":
                     self.assertRegex(result.stdout, r"--window-plan .*JSON.*offline")
+                    self.assertIn("--windows [--dry-run|--now|--plan|--enable|--disable|--status]", result.stdout)
+                    self.assertIn("--now and --enable can consume quota", result.stdout)
                     self.assertIn("--start-window NAME [--dry-run]", result.stdout)
                     self.assertIn("weekly or 5-hour", result.stdout)
                     self.assertIn("one tiny request", result.stdout)
@@ -1042,6 +1044,7 @@ class Launchers(unittest.TestCase):
                                   result.stdout)
                 else:
                     self.assertNotIn("--window-plan", result.stdout)
+                    self.assertNotIn("--windows", result.stdout)
                     self.assertNotIn("--start-window", result.stdout)
                     self.assertIn("and Claude Code 2.1.296 or newer with reserves; no upper limit.", result.stdout)
                     self.assertIn("With a reserve on, forms the hooks cannot cover are refused (-p, redirected output, "
@@ -1061,6 +1064,8 @@ class Launchers(unittest.TestCase):
     def test_window_options_forward_exact_forms_and_leave_native_words_alone(self):
         write(self.fakes / "python3", "#!/bin/sh\nprintf '%s\\n' \"$@\"\n", 0o700)
         for args in (["--window-plan"], ["A", "--window-plan"], ["A", "exec", "--window-plan=value"],
+                     ["--windows"], ["A", "--windows", "--now"],
+                     *(["--windows", mode] for mode in ("--dry-run", "--now", "--plan", "--enable", "--disable", "--status")),
                      ["--start-window", "A"], ["--start-window", "_work-2", "--dry-run"],
                      ["A", "--start-window", "B", "--dry-run"], ["A", "exec", "--start-window is native"]):
             with self.subTest(args=args):
@@ -1075,6 +1080,9 @@ class Launchers(unittest.TestCase):
         for args in (["--window-plan=private"], ["--window-plan="], ["--window-pla"], ["--Window-Plan"],
                      ["--window-plan", "private"], ["--window-plan", ""], ["--window-plan", "--dry-run"],
                      ["--window-plan", "--start-window", "A"], ["--window-plan", "--reserve-weekly", "off"],
+                     ["--windows=private"], ["--Windows", "--now"], ["--windows", "--ENABLE"], ["--windows", "--Now"],
+                     ["--windows", ""], ["--windows", "--event"], ["--windows", "--signal"], ["--windows", "private"],
+                     ["--windows", "--now=private"], ["--windows", "--now", "private"], ["--windows", "--enable", "--now"],
                      ["--start-window=private"], ["--start-windo", "A"], ["--start-window"], ["--start-window", ""],
                      ["--Start-Window", "A"], ["--start-window", "A", "--DRY-RUN"],
                      ["--start-window", "-A"], ["--start-window", "A/B"], ["--start-window", "A B", "--dry-run"],
@@ -1089,7 +1097,7 @@ class Launchers(unittest.TestCase):
                 self.assertNotIn("private", result.stderr)
                 if args[0].split("=")[0] == "--window-plan":
                     self.assertEqual(result.stderr, INVALID.format(tool="codex-as"))
-                if args[0] in ("--start-window", "--start-window=private"):
+                if args[0].split("=")[0] in ("--start-window", "--windows"):
                     self.assertNotIn("native options go after NAME", result.stderr)
         self.assertFalse(self.record.exists(), "an invalid command reached Python or a native CLI")
         self.assertEqual(snapshot(self.home), before)
@@ -1613,7 +1621,7 @@ class Launchers(unittest.TestCase):
         before = snapshot(linked)
         flags = ["--reserve-5h", "--reserve-weekly"]
         codex_options = ["--help", "--version", "--list", "--info", "--labels", "--show-config", "--window-plan",
-                         "--start-window", *flags]
+                         "--start-window", "--windows", *flags]
         claude_options = ["--help", "--version", "--list", "--info", "--labels", "--label", "--show-config",
                           *flags]
         bash = [
@@ -1640,7 +1648,8 @@ class Launchers(unittest.TestCase):
                      "--list:list the account names", "--info:show the last-seen details of an account",
                      "--labels:list the accounts with their emails", "--show-config:show the configuration in effect",
                      "--window-plan:show window start times as JSON offline",
-                     "--start-window:start a usage window if due (consumes quota)", *flags]
+                     "--start-window:start a usage window if due (consumes quota)",
+                     "--windows:manage configured window starts", *flags]
             claude = ["[claude-as options]", "--help:show this help", "--version:show the kit version",
                       "--list:list the account names", "--info:show the last-seen details of an account",
                       "--labels:list the accounts with their labels", "--label:set or clear the label of an account",

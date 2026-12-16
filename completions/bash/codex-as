@@ -29,12 +29,13 @@ _codex_as() {
     elif [ "$i" -eq "$COMP_CWORD" ]; then
         case $i:$word in
             # The own options count only as the first argument.
-            1:-*) words="--help --version --list --info --labels --show-config --window-plan --start-window$flags" ;;
+            1:-*) words="--help --version --list --info --labels --show-config --window-plan --start-window --windows$flags" ;;
             *:-*) words=$flags ;;
             *) words=$(command codex-as --list-accounts 2>/dev/null) || return ;;
         esac
     elif [ "$i" -eq 1 ] && [[ ${COMP_WORDS[1]} == -* ]]; then
         case $COMP_CWORD:${COMP_WORDS[1]} in
+            2:--windows) words='--dry-run --now --plan --enable --disable --status' ;;
             2:--info | 2:-i | 2:--account-info | 2:--start-window)
                 words=$(command codex-as --list-accounts 2>/dev/null) || return
                 ;;
