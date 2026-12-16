@@ -108,10 +108,11 @@ The attested usage (merged, keep): guard/codex-usage-NAME.json, {"owner",
 view holds a snapshot of the general family, and codex-as after a run from the
 turns its hooks named. The newest reading (seen_at) wins; a window that the
 newest snapshot does not name stays, by its length, while its reset lies ahead;
-unchanged windows (reset times at most TOLERANCE apart) are written again only
-AGAIN seconds apart; a seen_at more than SLACK seconds ahead of this host's
-clock is never stored, and a stored one gives way to the next reading. Another
-owner's file, or one that cannot be read, is replaced. There is no lock.
+unchanged windows (reset times at most SLACK apart, same planning validity)
+are written again only AGAIN seconds apart. A seen_at more than SLACK seconds
+ahead of this host's clock is never stored, and a stored one gives way to the
+next reading. A short lock on codex-usage-NAME.lock serializes writers. Another
+owner's file, or one that cannot be read, is replaced.
 After a write that can change a window start, keep() signals an optional
 consumer by creating an empty window-events/pending in the guard directory.
 The consumer provides the private window-events directory and removes the
@@ -129,6 +130,7 @@ rollout, a link and a tail that names no turn are not viewed.
 
 from contextlib import ExitStack
 from datetime import datetime, timezone
+import fcntl
 import json
 import math
 import os
@@ -162,7 +164,7 @@ REL = re.compile(r"[0-9]{4}/[0-9]{2}/[0-9]{2}/rollout-[0-9]{4}-[0-9]{2}-[0-9]{2}
 ATTESTED = re.compile(r"codex-usage-[A-Za-z0-9_][A-Za-z0-9_-]*\.json")
 NOTES = 1 << 20  # bytes of STATE.turns a reader takes, and the size at which a guard stops appending
 WITNESSED = 64  # rollouts read after a run whose hooks named turns
-TOLERANCE = 120  # seconds two reset times of one window may differ
+TOLERANCE = 120  # reset tolerance for attempt deduplication and confirmation only
 AGAIN = 300  # seconds after which an unchanged reading is written again
 WINDOW_NAMES = {300: "five_hour", 10080: "weekly"}  # window minutes supported for starts
 NAMING = ("task_started", "task_complete", "turn_aborted")  # event_msg types that name their turn
@@ -578,14 +580,14 @@ def session(path, started, turns=None):
 
 def alike(first, second):
     """Whether two windows (as window() reads them, or None) are the same reading: both null, or
-    the same length and percentage with reset times at most TOLERANCE apart, or both without one."""
+    the same length and percentage with reset times at most SLACK apart, or both without one."""
     if first is None or second is None:
         return first is second
     if (first["window_minutes"], first["used_percent"]) != (second["window_minutes"], second["used_percent"]):
         return False
     if first["resets_at"] is None or second["resets_at"] is None:
         return first["resets_at"] is second["resets_at"]
-    return abs(first["resets_at"] - second["resets_at"]) <= TOLERANCE
+    return abs(first["resets_at"] - second["resets_at"]) <= SLACK
 
 
 def merged(stored, incoming, now):
@@ -616,8 +618,10 @@ def merged(stored, incoming, now):
             if free:
                 result[free] = value
                 named.add(value["window_minutes"])
-    if last is not None and incoming["seen_at"] - last < AGAIN and all(
-            alike(result[key], old[key]) for key in ("primary", "secondary")):
+    # A new observation time alone can make an implausible reset usable again.
+    if (last is not None and incoming["seen_at"] - last < AGAIN
+            and all(alike(result[key], old[key]) for key in ("primary", "secondary"))
+            and (_event_windows(stored, now) is None) == (_event_windows(result, now) is None)):
         return None
     return result
 
@@ -666,10 +670,8 @@ def _window_changed(previous, owner, fresh, now):
         return True
     for name, slot in after.items():
         old = before[name]
-        if slot["used_percent"] < old["used_percent"]:
-            return True
-        first, second = old["resets_at"], slot["resets_at"]
-        if first != second and (first is None or second is None or abs(first - second) > SLACK):
+        # merged() filters jitter. Small moves between saved readings must not accumulate silently.
+        if slot["used_percent"] < old["used_percent"] or slot["resets_at"] != old["resets_at"]:
             return True
     return False
 
@@ -699,6 +701,26 @@ def _notify(directory, folder):
         pass  # no consumer, an outstanding signal or a failure independent of the attested write
 
 
+def _lock_writer(fd):
+    """Bound contention in a prompt or tool hook. Never write without the lock."""
+    info = os.fstat(fd)
+    if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_nlink != 1
+            or stat.S_IMODE(info.st_mode) & ~0o600):
+        raise ValueError("unsafe Codex usage lock")
+    if stat.S_IMODE(info.st_mode) != 0o600:
+        os.fchmod(fd, 0o600)  # even under a restrictive umask
+    deadline = time.monotonic() + 0.5
+    while True:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return True
+        except BlockingIOError:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return False
+            time.sleep(min(0.01, remaining))
+
+
 def keep(accounts, path, owner, snapshot, now, rollout, launch):
     """Merge SNAPSHOT into the account's attested usage at PATH (merged()); True when it wrote.
 
@@ -708,8 +730,7 @@ def keep(accounts, path, owner, snapshot, now, rollout, launch):
     codex-usage-NAME.json in an owned, real 0700 directory, or OWNER is no tag. Nothing is written
     when SNAPSHOT's seen_at is no int or lies more than SLACK seconds after NOW. A file that
     ACCOUNTS cannot read counts as absent, and another owner's usage as none: both are replaced.
-    OSError when the write fails. There is no lock: two writers at one instant can let the older
-    reading stand until the next write."""
+    OSError when the write fails. A busy writer can defer a save to the next event."""
     path = Path(path)
     if not path.is_absolute() or not ATTESTED.fullmatch(path.name):
         raise ValueError(f"{path}: not an attested usage file")
@@ -721,15 +742,23 @@ def keep(accounts, path, owner, snapshot, now, rollout, launch):
     seen = snapshot.get("seen_at") if isinstance(snapshot, dict) else None
     if type(seen) is not int or seen > now + SLACK:
         return False
+    # Atomic replacement changes the JSON inode. Lock a stable sibling across the whole update.
+    lock = path.with_suffix(".lock")
+    fd = os.open(lock, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
     try:
-        data = accounts.read(path)
-    except ValueError:
-        data = None  # unusable: replaced
-    stored = data.get("usage") if isinstance(data, dict) and data.get("owner") == owner else None
-    fresh = merged(stored, snapshot, now)
-    if fresh is None:
-        return False
-    written = accounts.write(path, {"owner": owner, "usage": fresh, "rollout": rollout, "launch": launch})
+        if not _lock_writer(fd) or not os.path.samestat(os.fstat(fd), lock.lstat()):
+            return False
+        try:
+            data = accounts.read(path)
+        except ValueError:
+            data = None  # unusable: replaced
+        stored = data.get("usage") if isinstance(data, dict) and data.get("owner") == owner else None
+        fresh = merged(stored, snapshot, now)
+        if fresh is None:
+            return False
+        written = accounts.write(path, {"owner": owner, "usage": fresh, "rollout": rollout, "launch": launch})
+    finally:
+        os.close(fd)
     if written and _window_changed(data or {}, owner, fresh, now):
         _notify(path.parent, folder)
     return written
