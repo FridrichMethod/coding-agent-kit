@@ -143,11 +143,14 @@ snapshot() {
 # run LABEL [NAME=VALUE...] COMMAND [ARG...]: COMMAND in an empty directory with
 # only HOME ($H), PATH, TMPDIR, the repository URL, the logs and the given
 # variables; sets rc, and leaves the output in $OUT/LABEL.out and $OUT/LABEL.err.
+# Git runs with safe.bareRepository=explicit, the default of Git 3.0, and a run
+# that loses the repository URL cannot reach the default one over https.
 run() {
     local label=$1
     shift
     set +e
     (cd -- "$WORK" && env -i HOME="$H" PATH="$FAKES:$H/.local/bin:$TOOLS" TMPDIR="$TMP" GIT_CONFIG_NOSYSTEM=1 \
+        GIT_ALLOW_PROTOCOL=file:http:ssh GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.bareRepository GIT_CONFIG_VALUE_0=explicit \
         CODING_AGENT_KIT_REPO_URL="$URL" KIT_FIXTURE_LOG="$LOG" FAKE_RECORD="$RECORD" \
         "$TOOLS/python3" -I -c "$DETACH" "$TOOLS/env" "$@" >"$OUT/$label.out" 2>"$OUT/$label.err" </dev/null)
     rc=$?
@@ -279,7 +282,7 @@ for shell in "${SHELLS[@]}"; do
     logged "v0.6.1 --activate --channel 0.6 --prefix $H/.local/"
     [[ "$(releases)" == 'v0.6.1 -> releases/v0.6.1' ]] || die "$label: $(releases)"
     [[ "$(cat "$M/channel")" == 0.6 && "$(cat "$M/prefix")" == "$H/.local" ]] || die "$label: the remembered state"
-    [[ -d "$M/repo.git" && "$(fixture_git -C "$M/repo.git" config --get remote.origin.url)" == "$URL" ]] ||
+    [[ -d "$M/repo.git" && "$(fixture_git --git-dir="$M/repo.git" config --get remote.origin.url)" == "$URL" ]] ||
         die "$label: the managed clone"
     [[ ! -e "$H/.config" && ! -e "$H/.local/state" ]] || die "$label: wrote outside the install paths"
 done
@@ -533,7 +536,7 @@ boot main-again bash CODING_AGENT_KIT_REPO_URL="file://$TIP" -- --managed --chan
 expect main-again 0 "$(already "$tip" main)"
 [[ "$(snapshot "$H")" == "$BEFORE" ]] || die 'unchanged main wrote below HOME'
 fixture_git -C "$SOURCE" push -q "$TIP" refs/tags/v0.6.0:refs/tags/main
-fixture_git -C "$TIP" update-ref -d refs/heads/main
+fixture_git --git-dir="$TIP" update-ref -d refs/heads/main
 run main-missing env -u CODING_AGENT_KIT_REPO_URL "$M/current/install.sh" --update
 [[ "$rc" == 1 && "$(snapshot "$H")" == "$BEFORE" ]] || die 'missing main used the tag or changed the install'
 run main-offline CODING_AGENT_KIT_REPO_URL="file://$TMP/offline" "$M/current/install.sh" --update
@@ -684,7 +687,7 @@ boot reinstall /bin/sh -- --reinstall
 expect reinstall 0 "coding-agent-kit: exported v0.6.6 again from $URL.
 $(already v0.6.6 0.6)"
 logged "v0.6.6 --activate --channel 0.6 --prefix $H/.local/"
-fixture_git -C "$REMOTE" show v0.6.6:install.sh >"$TMP/released install.sh"
+fixture_git --git-dir="$REMOTE" show v0.6.6:install.sh >"$TMP/released install.sh"
 cmp -s "$TMP/released install.sh" "$M/current/install.sh" || die '--reinstall did not restore the release'
 [[ "$(releases)" == 'v0.6.6 -> releases/v0.6.6' && -d "$M/repo.git" ]] || die "reinstall: $(releases)"
 

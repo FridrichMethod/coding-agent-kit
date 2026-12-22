@@ -503,7 +503,7 @@ managed_main() {
     cur=$(current)
     [ "$update" = 0 ] || [ -n "$cur" ] || fail 1 "no managed install in $M to update."
     url=${CODING_AGENT_KIT_REPO_URL:-}
-    if [ -z "$url" ] && [ -d "$M/repo.git" ]; then url=$(kit_git -C "$M/repo.git" config --get remote.origin.url) || url=; fi
+    if [ -z "$url" ] && [ -d "$M/repo.git" ]; then url=$(kit_git --git-dir="$M/repo.git" config --get remote.origin.url) || url=; fi
     url=${url:-https://github.com/FridrichMethod/coding-agent-kit.git}
     case $url in -*) fail 1 "the repository URL $url starts with -." ;; esac
     ch=${channel:-$(state channel)}
@@ -564,18 +564,18 @@ export_release() {
         # Archive the advertised commit even if main moves during the run.
         # A branch or tag cached under the same name may point elsewhere.
         ref=${1#main-}
-        kit_git -C "$repo" rev-parse --quiet --verify "$ref^{commit}" >/dev/null ||
-            kit_git -C "$repo" fetch --quiet --no-tags -- "$url" refs/heads/main ||
+        kit_git --git-dir="$repo" rev-parse --quiet --verify "$ref^{commit}" >/dev/null ||
+            kit_git --git-dir="$repo" fetch --quiet --no-tags -- "$url" refs/heads/main ||
             fail 1 "cannot fetch main from $url."
     else
         ref=refs/tags/$1
-        kit_git -C "$repo" rev-parse --quiet --verify "$ref^{commit}" >/dev/null ||
-            kit_git -C "$repo" fetch --quiet --no-tags -- "$url" "$ref:$ref" ||
+        kit_git --git-dir="$repo" rev-parse --quiet --verify "$ref^{commit}" >/dev/null ||
+            kit_git --git-dir="$repo" fetch --quiet --no-tags -- "$url" "$ref:$ref" ||
             fail 1 "cannot fetch $1 from $url."
     fi
     temp=$M/releases/.tmp.$1.$$
     mkdir -p -- "$temp"
-    kit_git -C "$repo" archive --format=tar -o "$temp.tar" "$ref" || fail 1 "cannot export $1."
+    kit_git --git-dir="$repo" archive --format=tar -o "$temp.tar" "$ref" || fail 1 "cannot export $1."
     (cd -- "$temp" && tar -xf "$temp.tar" </dev/null 9>&-) || fail 1 "cannot unpack $1."
     rm -f -- "$temp.tar"
     [ -f "$temp/install.sh" ] && [ -f "$temp/bin/codex-as" ] || fail 1 "$1 is not a complete release."
