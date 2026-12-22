@@ -11,6 +11,105 @@
   The managed install includes it automatically. Claude Code still manages
   its own updates.
 
+### Sessions and logins
+
+- The Codex session cleanup hook judges a session by its newest rollout and
+  looks again right before each delete. It could delete a session in use
+  whose first rollout was past the retention, once its history had been
+  reverted.
+- `codex-as NAME resume --last` and the resume picker take over only the
+  sessions that Codex 0.168.0 and newer list: those of the launch directory,
+  of every model provider, and none that another ChatGPT login created. They
+  closed idle Desktop sessions of other logins and of linked Git worktrees.
+  With Codex 0.161.0 to 0.164.0, a session of a linked worktree that the
+  root daemon holds now needs `resume UUID`. Takeover no longer uses Git.
+- A takeover asks first when a spawned agent that is archived on its own is
+  running, and no longer fails when another launch releases the same session
+  at that moment.
+- After a logout inside Codex, moving the secrets file aside and running
+  `codex-as NAME` logs in and starts Codex. It saved the new login and then
+  refused the launch.
+- A new login under an existing name starts without the usage recorded for
+  the earlier one, in both launchers.
+- `codex-as` accepts a login file in which a browser login stored an API key
+  beside its ChatGPT tokens.
+- On a volume that ignores case, as macOS's by default, both launchers refuse
+  a name that differs from a saved account only in case. They opened that
+  account without its usage reserve.
+
+### Launching
+
+- `claude-as` runs Claude Code under the caller's umask. Every file that a
+  session created was private (umask 077).
+- Native Codex keeps the caller's open descriptors, so
+  `--output-schema <(...)` works through `codex-as`, and `nohup codex-as`
+  survives a hangup.
+- `codex-as NAME sandbox -p PROFILE` applies the shared profile file. The
+  command could run without the profile's restrictions, with no message.
+- A project settings file above or in the launch directory that you may not
+  read, as in another user's private `.claude` or `.codex`, no longer stops
+  either launcher.
+- Both launchers accept private directories with a set-group-ID bit, which
+  Linux passes on from a parent directory.
+- A session deletion no longer locks an account out when the shared session
+  index holds a line that Codex cannot read.
+- A refused launch names the settings file at fault or gives the system's
+  reason, such as a full disk, and says when an account does not exist.
+  Python 3.6 to 3.10 get the one-line version requirement.
+- `codex-as` refuses `--cloud` with its own message, because Codex does not
+  take it with the shared SQLite home.
+
+### Usage reserves
+
+- A guarded `codex-as` TUI turns off the switch to Codex Cloud (codex-cli
+  0.165.0 or newer), because the reserve guard's hooks do not run there.
+- The relaunch command that a refusal prints names both reserve flags, so the
+  other window keeps the reserve that the refused session had.
+- A guarded session that stays open for more than 30 days keeps its guard
+  state while it runs.
+- A guarded `codex-as` starts Codex also when its stderr is closed or on a
+  full disk. It no longer warns that a reserve was not enforced after a
+  completed `/compact` or a code-mode script that calls no tool.
+- `--info` keeps the usable window when the other one is unusable. `--labels`
+  and the completion list every account when the metadata of one is damaged.
+
+### Scheduled windows
+
+- `codex-as --windows --enable` first starts Codex with the PATH of the
+  scheduled units and refuses when that fails. It accepts a group-writable
+  `~/.config` when the group is your user private group, says why it refuses
+  a directory, and leaves no empty unit file on a full disk.
+- Accounts whose windows are due together no longer fail each other's start
+  as busy. The journal shows why a start failed.
+- Windows are planned again when the last reply spans a window's reset.
+- Window requests run in the kit's private state directory instead of the
+  shared temporary directory, where another user could add instructions.
+
+### Managed install
+
+- An install or update no longer uses the Git repository around the directory
+  it starts in, or the one that a Git hook exports in `GIT_DIR`. It could
+  fail there or write the kit's tags into that repository.
+- On the `main` channel, an update after a broken-off download fetches again
+  instead of failing with `cannot export`.
+- Ctrl-C at a terminal ends an install or update at once, and an ssh command
+  of your own can ask for a passphrase there.
+- The managed install works with `safe.bareRepository=explicit`, the default
+  of Git 3.0. An older installed release cannot update itself under that
+  setting. Run the bootstrap with `--reinstall` once.
+- A downloaded `install.sh` without a checkout next to it runs as the managed
+  bootstrap, as documented.
+
+### Helpers and completion
+
+- The Git hook guard looks for the short skip flag among a commit's own
+  arguments only, so the options of a later command in the same line no
+  longer refuse it.
+- The status line counts the response that starts a fork once.
+- Bash completion after `codex-as NAME` and `claude-as NAME` completes file
+  names as the native commands do (Bash 4 or newer), works at a cursor before
+  a typed word, and loads an installed Codex completion on first use.
+
 ## 0.15.0
 
 ### Breaking changes
