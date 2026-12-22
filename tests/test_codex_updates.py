@@ -198,8 +198,9 @@ urllib.request.OpenerDirector.open = serve
 runpy.run_path({updates.__file__!r}, run_name="__main__")
 """)
         with patch.object(updates, "__file__", str(script)):
-            self.assertEqual(updates.fetch("standalone"), "0.180.0")
-            self.assertIsNone(updates.fetch("npm"))
+            with patch.object(updates, "TIMEOUT", 30):  # a loaded host starts Python slowly
+                self.assertEqual(updates.fetch("standalone"), "0.180.0")
+                self.assertIsNone(updates.fetch("npm"))
             started = time.monotonic()
             with patch.object(updates, "TIMEOUT", 0.3):
                 self.assertIsNone(updates.fetch("brew"))

@@ -181,7 +181,8 @@ class UpdatePrompt(unittest.TestCase):
         try:
             while time.monotonic() < deadline:
                 if not select.select([master], [], [], 0.03)[0]:
-                    if process.poll() is not None:
+                    # The child can write its last output between the wait and its exit.
+                    if process.poll() is not None and not select.select([master], [], [], 0)[0]:
                         break
                     continue
                 try:
