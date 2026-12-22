@@ -650,7 +650,8 @@ def planning_windows(snapshot, now):
         name = WINDOW_NAMES[minutes]
         if name in values:
             raise ValueError("duplicate Codex usage window")
-        if reset is not None and not seen <= reset <= seen + minutes * 60 + SLACK:
+        # A reply's limits come at its start and SEEN is its end, so a window may have reset in between.
+        if reset is not None and reset > seen + minutes * 60 + SLACK:
             raise ValueError("implausible Codex reset time")
         values[name] = slot
     return values

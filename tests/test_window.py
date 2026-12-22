@@ -51,8 +51,8 @@ class Readings(unittest.TestCase):
         good = {"seen_at": NOW, "primary": slot(300, NOW + 100)}
         cases = [[], {"primary": good["primary"]}]
         cases.extend({**good, "seen_at": t} for t in (None, 0, True, 1.5, NOW + 6))
-        for second in ("private", slot(300, NOW + 100), slot(300, None), slot(10080, NOW - 1),
-                       slot(10080, NOW + 604806), slot(10080, False), slot(10080, "private"),
+        for second in ("private", slot(300, NOW + 100), slot(300, None), slot(10080, NOW + 604806),
+                       slot(10080, False), slot(10080, "private"),
                        {**slot(10080, NOW + 10), "used_percent": -1}):
             cases.append({**good, "secondary": second})
         for bad in cases:
@@ -60,6 +60,13 @@ class Readings(unittest.TestCase):
                 with self.assertRaises(ValueError) as error:
                     window.read_resets(bad, NOW)
                 self.assertNotIn("private", str(error.exception))
+
+    def test_a_reset_during_the_reply_keeps_both_windows(self):
+        """A reading is stamped with the end of the reply whose start its limits came with."""
+        resets = {"five_hour": NOW - 40, "weekly": NOW + 86400}
+        snapshot = {"seen_at": NOW, "primary": slot(300, NOW - 40), "secondary": slot(10080, NOW + 86400)}
+        self.assertEqual(window.read_resets(snapshot, NOW), resets)
+        self.assertEqual(window.next_start({"weekly"}, resets, {}, NOW), (NOW + 86415, {}))
 
     def test_clock_slack_at_observation_and_reset(self):
         snapshot = {"seen_at": NOW + 5, "primary": slot(300, NOW + 18010), "secondary": slot(10080, NOW + 5)}
