@@ -281,9 +281,9 @@ def deleted(client, root, thread):
 
 
 def loaded_below(client, item):
-    """Whether the root daemon has ITEM or one of its visible spawned agents loaded."""
+    """Whether the root daemon has ITEM or one of its spawned agents loaded."""
     loaded = set(client.request("thread/loaded/list", {})["data"])
-    return bool(loaded & ({item} | descendants(client, item, False)))
+    return bool(loaded & ({item} | descendants(client, item, False) | descendants(client, item, True)))
 
 
 def restore(client, root, thread, original_archived, gone=False):
@@ -378,7 +378,9 @@ def busy(client, thread, loaded):
     """Whether the session or a loaded spawned agent may be running; an unknown status counts.
 
     Only a snapshot: a turn that starts before thread/archive is still ended."""
-    for item in [thread, *sorted(descendants(client, thread, False) & set(loaded))]:
+    # Native archive also ends an agent archived on its own that its parent resumed since.
+    agents = descendants(client, thread, False) | descendants(client, thread, True)
+    for item in [thread, *sorted(agents & set(loaded))]:
         value = client.request("thread/read", {"threadId": item, "includeTurns": False})["thread"]
         status = value.get("status") if isinstance(value, dict) else None
         if not isinstance(status, dict) or status.get("type") not in ("idle", "systemError"):

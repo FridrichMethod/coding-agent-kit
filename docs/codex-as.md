@@ -258,10 +258,11 @@ resume starts, the launcher releases such sessions through native
 archive/unarchive:
 
 - An explicit `resume UUID` held by the root daemon is taken over without a
-  prompt when the session and its loaded spawned agents report `idle` (or
-  `systemError`). When any of them may be running (an active turn, any other
-  status, or a backend that reports none), the launcher asks first. The status
-  is a snapshot: a turn that starts just before the archive is still ended.
+  prompt when the session and its loaded spawned agents, archived ones
+  included, report `idle` (or `systemError`). When any of them may be running
+  (an active turn, any other status, or a backend that reports none), the
+  launcher asks first. The status is a snapshot: a turn that starts just before
+  the archive is still ended.
 - `resume --last` opens one session: the most recently updated one native
   Codex lists (the state database first, then a scan) whose rollout file
   exists, a top-level `cli` or `vscode` session of the launch directory

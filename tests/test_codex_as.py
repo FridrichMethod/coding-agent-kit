@@ -281,11 +281,12 @@ class HandoffDaemon:
                 raise ValueError('refused')
             names = self.subtree(name)
             for item in names:
-                if item in self.archived or not self.saved(item):
-                    continue
+                # Native ends the whole subtree, an archived agent that was resumed included.
                 writer = self.writers.pop(item, None)  # A spawned agent need not be loaded.
                 if writer is not None:
                     writer.close()
+                if item in self.archived or not self.saved(item):
+                    continue
                 (self.root / 'sessions' / (item + '.jsonl')).rename(self.root / 'archived_sessions' / (item + '.jsonl'))
                 self.archived.add(item)
                 self.mutations.append((method, item))
@@ -556,16 +557,21 @@ class CodexAs(unittest.TestCase):
         self.assertFalse(list((self.codex / 'accounts/.locks').glob('*.handoff.*')), 'no journal or lease remains')
 
     def test_possibly_running_handoff_asks_first(self):
-        # A running turn, a running spawned agent, or a backend without status.
+        # A running turn, a running spawned agent, also one archived on its own that its parent
+        # resumed, or a backend without status.
         for target, status in ((0, {'type': 'active', 'activeFlags': []}),
-                               (1, {'type': 'active', 'activeFlags': ['waitingOnApproval']}), (0, None)):
+                               (1, {'type': 'active', 'activeFlags': ['waitingOnApproval']}),
+                               (2, {'type': 'active', 'activeFlags': []}), (0, None)):
             with self.subTest(target=target, status=status):
                 daemon, ids, attempts, run = self.handoff_fixture()
                 daemon.statuses[ids[target]] = status
-                self.assertEqual(run(), 0)
+                if target == 2:
+                    daemon.load(ids[2])
+                result = run()
+                daemon.close()
+                self.assertEqual(result, 0)
                 self.assertEqual(len(run.prompts), 1)
                 self.assertEqual(daemon.archived, {ids[2]})
-                daemon.close()
 
     def test_native_group_writable_lock_is_accepted_only_in_private_directory(self):
         daemon, ids, attempts, run = self.handoff_fixture()
@@ -1092,12 +1098,16 @@ class CodexAs(unittest.TestCase):
         self.assertEqual(len(attempts), 1)
 
     def test_recovery_never_archives_an_agent_the_root_daemon_has_loaded(self):
-        for args in (None, ['fork', '{id}']):
-            with self.subTest(args=args):
+        below = '12345678-1234-4234-8234-123456789a0f'
+        for args, loaded in ((None, None), (['fork', '{id}'], None), (None, below)):
+            with self.subTest(args=args, loaded=loaded):
                 daemon, ids, attempts, run = self.handoff_fixture()
                 try:
                     journal = self.stuck_journal(daemon, ids, run)
-                    daemon.load(ids[2])  # Visible again, the agent was opened in the root daemon.
+                    if loaded == below:  # An agent below it, archived on its own, was resumed.
+                        daemon.add_agent(below, ids[2], archived=True)
+                        journal.write_text(json.dumps({'version': 1, 'thread': ids[0], 'archived': [ids[2], below]}))
+                    daemon.load(loaded or ids[2])  # Visible again, the agent was opened in the root daemon.
                     stderr = io.StringIO()
                     with contextlib.redirect_stderr(stderr):
                         result = run(None if args is None else [arg.format(id=ids[0]) for arg in args])
@@ -1105,7 +1115,7 @@ class CodexAs(unittest.TestCase):
                     self.assertFalse(journal.exists())
                     self.assertNotIn(('thread/archive', ids[2]), daemon.mutations)
                     self.assertNotIn(ids[2], daemon.archived)
-                    self.assertIn(ids[2], daemon.writers, 'recovery did not end the loaded agent')
+                    self.assertIn(loaded or ids[2], daemon.writers, 'recovery did not end the loaded agent')
                     self.assertIn('left spawned agent ' + ids[2] + ' visible', stderr.getvalue())
                     self.assertEqual(len(attempts), 1)
                 finally:
