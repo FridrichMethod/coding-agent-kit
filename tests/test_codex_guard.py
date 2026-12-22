@@ -329,6 +329,24 @@ class LaunchForms(Fixture):
             with self.subTest(args=args):
                 self.plan(args)
 
+    def test_sandbox_s_own_options_are_read_and_its_command_line_is_not(self):
+        """codex-cli 0.179.0: the launcher links the file of sandbox -p, and Codex ignores one that is missing, so a
+        profile the scan passed over would lose its restrictions silently."""
+        command = ["sh", "-p", "other", "-c", "git remote --oss logout"]
+        for options in (["-p", "locked"], ["-plocked"], ["--profile=locked"], ["-P", ":workspace", "-p", "locked"],
+                        ["--permission-profile", "x", "--profile", "locked"], ["--sandbox-state-json", "{}", "-p", "locked"],
+                        ["-c", "model=x", "--transparent-tcp", "-p", "locked"]):
+            for rest in (command, ["--", *command]):
+                with self.subTest(options=options, rest=rest):
+                    plan = self.plan(["sandbox", *options, *rest])
+                    self.assertEqual((plan.command, plan.profile, plan.form), ("sandbox", "locked", "plain"))
+        self.assertEqual(self.plan(["-p", "locked", "sandbox", *command]).profile, "locked")
+        for args in (["sandbox", *command], ["sandbox", "--", *command], ["sandbox", "-P", "x", *command],
+                     # -P is no option of another command, whose next word stays a word.
+                     ["mcp", "add", "server", "program", "-P"]):
+            with self.subTest(args=args):
+                self.assertIsNone(self.plan(args).profile)
+
     def test_app_server_s_startup_sign_out_is_refused_as_logout_is(self):
         """codex-cli 0.169.0: app-server --startup-sign-out (which needs --print-startup-config) signs the account out
         as logout does, removing its auth.json and revoking its tokens. clap takes the switch only before app-server's

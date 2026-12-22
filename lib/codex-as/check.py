@@ -103,6 +103,9 @@ VALUES = {
     "--disable", "--output-schema", "--color", "-o", "--output-last-message",
     "--thread-source", "--cyber-access-program", "--base", "--commit", "--title", "--listen",
 }
+# And those of sandbox alone, before its command line.
+SANDBOX_VALUES = {"-P", "--permission-profile", "--permissions-profile", "--sandbox-state-json",
+                  "--sandbox-state-readable-root", "--allow-unix-socket"}
 SWITCHES = {
     "--strict-config", "--approve-for-me", "--dangerously-bypass-approvals-and-sandbox",
     "--dangerously-bypass-hook-trust", "--worktree", "--search", "--no-alt-screen",
@@ -307,7 +310,7 @@ def arguments(args, config):
             # subcommand, but a word before it may be the value of an option this scan does not know.
             fail("unsupported option; app-server --startup-sign-out signs the account out and revokes its tokens, "
                  "as logout does.")
-        if flag in VALUES:
+        if flag in VALUES or command == "sandbox" and flag in SANDBOX_VALUES:
             if not sep:
                 if i == len(args):
                     fail("option requires a value; no account switch performed.")
@@ -353,14 +356,14 @@ def arguments(args, config):
                     command = {"e": "exec", "a": "apply", "cloud-tasks": "cloud"}.get(arg, arg)
                     if command == "exec":
                         mode = "exec"
-                    elif command == "sandbox":
-                        break  # the rest is the sandboxed command line
             elif command == "exec":
                 if arg == "help":
                     query = True  # exec has subcommands, so clap reads this word as its help subcommand
                     break
                 command = "exec-resume" if arg in {"resume", "fork"} else "exec-prompt"
                 forked = arg == "fork"
+            elif command == "sandbox":
+                break  # the rest is the sandboxed command line
             elif command in {"resume", "fork", "exec-resume"} and target is None:
                 target = arg
             else:
