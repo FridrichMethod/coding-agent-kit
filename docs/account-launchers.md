@@ -455,8 +455,11 @@ tests/config.sh
 tests/account-info.sh
 tests/window.sh
 tests/standalone-e2e.sh
-tests/reserves.sh tests/reserve-completion.sh
-tests/guard.sh tests/claude-guard.sh tests/codex-guard.sh
+tests/reserves.sh
+tests/reserve-completion.sh
+tests/guard.sh
+tests/claude-guard.sh
+tests/codex-guard.sh
 pre-commit run --all-files
 ```
 
