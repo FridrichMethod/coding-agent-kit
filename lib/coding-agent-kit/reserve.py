@@ -57,13 +57,15 @@ Decision (the same for both natives; the caller gathers the readings):
 
 Messages (tool is "claude-as" or "codex-as"; event is "prompt", "tool" or "stop"):
 
-    block_text(tool, account, decision, event, now) -> the message of a blocking
-        decision: each window at its reserve with its reset, or the blindness
-        cause, what was stopped, and the relaunch that goes on.
+    block_text(tool, account, decision, event, now, enabled=()) -> the message of
+        a blocking decision: each window at its reserve with its reset, or the
+        blindness cause, what was stopped, and the relaunch that goes on.
     failure_text(tool, account, event, name) -> the message of a guard that
         failed, NAME being the exception's class name or "launch format".
-    relaunch(tool, account, windows) -> the command that relaunches with the
-        reserve of each of WINDOWS off and continues the session.
+    relaunch(tool, account, windows, enabled=()) -> the command that relaunches
+        with the reserve of each of WINDOWS off and continues the session. It
+        names both flags: the other window with its reserve in ENABLED (the
+        launch's Policy.enabled()), or off when it has none there.
     span(seconds) -> "45m", "3h 5m" or "2d 3h", rounded down; never negative.
     Each raises ValueError for an unknown tool or event, or a decision that allows.
 
@@ -298,12 +300,14 @@ def span(seconds):
     return f"{hours}h {minutes}m" if hours else f"{minutes}m"
 
 
-def relaunch(tool, account, windows):
+def relaunch(tool, account, windows, enabled=()):
     if tool not in TAILS:
         raise ValueError(f"unknown launcher {tool}")
-    flags = [f"{flag} {OFF}" for flag, window in FLAGS.items() if window in windows]
-    if not flags:
+    if not windows:
         raise ValueError("a relaunch turns at least one reserve off")
+    # Both flags: a window left out would take its reserve from the configuration, not from the refused launch.
+    flags = [f"{flag} {percent(enabled[window]) if window in enabled and window not in windows else OFF}"
+             for flag, window in FLAGS.items()]
     return " ".join([tool, *flags, account, TAILS[tool]])
 
 
@@ -328,7 +332,7 @@ def sentence(status, now):
     return text + "."
 
 
-def block_text(tool, account, decision, event, now):
+def block_text(tool, account, decision, event, now, enabled=()):
     what = stopped(tool, event)
     if decision.allow:
         raise ValueError("an allowing decision has no block message")
@@ -336,7 +340,7 @@ def block_text(tool, account, decision, event, now):
         now = number(now)
         return "\n".join((f"{tool}: {account}: " + " ".join(sentence(status, now) for status in decision.windows),
                           what, "To use the reserve, exit and run:",
-                          "  " + relaunch(tool, account, [status.window for status in decision.windows])))
+                          "  " + relaunch(tool, account, [status.window for status in decision.windows], enabled)))
     if decision.reason == "blind":
         return "\n".join((f"{tool}: {account}: no usage data since this session started, so its usage reserve "
                           f"cannot be checked ({CAUSES[tool]}).", what, "To go on without reserves, exit and run:",

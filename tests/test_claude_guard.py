@@ -1905,7 +1905,7 @@ class RealClaude(unittest.TestCase):
         blocked = Path(state + ".blocked").read_text()
         self.assertIn("claude-as: work: weekly window 5% remaining, at or below its 10% reserve; resets in ", blocked)
         self.assertIn("\nThis prompt was not sent.\nTo use the reserve, exit and run:\n"
-                      "  claude-as --reserve-weekly off work --continue", blocked)
+                      "  claude-as --reserve-5h off --reserve-weekly off work --continue", blocked)
         # Claude Code shows the guard's message behind its own prefix.
         self.assertEqual(code, 0, err)
         self.assertRegex(out, r"^UserPromptSubmit operation blocked by hook:\s\[")

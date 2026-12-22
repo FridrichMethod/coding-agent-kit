@@ -799,7 +799,7 @@ def answer(kind, event, launch, now):
         decision = rules.decide(launch.enabled, readings, now, blind)
         if decision.allow:
             return OK
-        text = rules.block_text(launch.tool, launch.account, decision, kind, now)
+        text = rules.block_text(launch.tool, launch.account, decision, kind, now, launch.enabled)
     except Exception as error:
         return failed(kind, launch.tool, launch.account, type(error).__name__, launch.state)
     note(launch.state, text)

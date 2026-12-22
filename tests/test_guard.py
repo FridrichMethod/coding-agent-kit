@@ -54,8 +54,8 @@ WEEKLY_CLAUDE = ("claude-as: personal: weekly window 9% remaining, at or below i
                  "resets in 1h 0m (2027-01-15T09:00:00Z).\n")
 WEEKLY_CODEX = ("codex-as: lab: weekly window 5% remaining, at or below its 10% reserve; "
                 "resets in 1h 0m (2027-01-15T09:00:00Z).\n")
-RELAUNCH_CLAUDE = "To use the reserve, exit and run:\n  claude-as --reserve-weekly off personal --continue"
-RELAUNCH_CODEX = "To use the reserve, exit and run:\n  codex-as --reserve-weekly off lab resume --last"
+RELAUNCH_CLAUDE = "To use the reserve, exit and run:\n  claude-as --reserve-5h off --reserve-weekly off personal --continue"
+RELAUNCH_CODEX = "To use the reserve, exit and run:\n  codex-as --reserve-5h off --reserve-weekly off lab resume --last"
 STOPPED = {"prompt": "This prompt was not sent.\n",
            "tool": "This tool call was stopped. Stop working now and tell the user why.\n",
            "stop": "The work stops here.\n"}
@@ -787,7 +787,7 @@ class Codex(Fixture):
 
         def exhausted(window, kind):
             decision = reserve.decide(launch.enabled, [reserve.Reading(window, 100, NOW + 3600)], NOW)
-            return 2, "", reserve.block_text("codex-as", "lab", decision, kind, NOW)
+            return 2, "", reserve.block_text("codex-as", "lab", decision, kind, NOW, launch.enabled)
 
         self.assertIn("five-hour window 0% remaining", exhausted("five_hour", "prompt")[2])
         beside = self.rollout([reply(NOW - 30), count(NOW - 30, slot(100.5, 300), slot(50, 10080))], "beside.jsonl")
@@ -811,7 +811,7 @@ class Codex(Fixture):
             for kind in ("prompt", "tool"):
                 with self.subTest(secondary=secondary, kind=kind):
                     self.assertEqual(self.answer(kind, launch, self.codex_event(transcript, kind)),
-                                     (2, "", self.threshold(kind)))
+                                     (2, "", self.threshold(kind).replace("--reserve-5h off", "--reserve-5h 10")))
         # Where the snapshot names the window, the snapshot decides.
         both = self.rollout([reply(NOW - 30), count(NOW - 30, slot(20, 300), slot(50, 10080))])
         self.assertEqual(self.answer("prompt", launch, self.codex_event(both)), OK)
@@ -1106,7 +1106,7 @@ class Codex(Fixture):
         """The block of KIND that READINGS, (window, used, family) each, give LAUNCH."""
         decision = reserve.decide(launch.enabled, [reserve.Reading(window, used, NOW + 3600, family)
                                                    for window, used, family in readings], NOW)
-        return 2, "", reserve.block_text("codex-as", launch.account, decision, kind, NOW)
+        return 2, "", reserve.block_text("codex-as", launch.account, decision, kind, NOW, launch.enabled)
 
     def test_after_an_output_longer_than_the_tail_the_reading_before_its_first_naming_line_decides(self):
         # The tail starts inside the output line, so the response's token_count stands before the tail's first line

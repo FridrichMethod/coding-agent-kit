@@ -2220,7 +2220,7 @@ class GuardedLaunch(unittest.TestCase):
         self.assertEqual((kind, code, out), ("prompt", 2, ""))
         self.assertRegex(message, r"^codex-as: A: five-hour window 5% remaining, at or below its 10% reserve; resets in ")
         self.assertIn("\nThis prompt was not sent.\nTo use the reserve, exit and run:\n"
-                      "  codex-as --reserve-5h off A resume --last\n", message)
+                      "  codex-as --reserve-5h off --reserve-weekly off A resume --last\n", message)
         launch_line = LAUNCH_LINE.format(policy="five-hour 10% (--reserve-5h), weekly off (default)")
         self.assertEqual(result.stderr, launch_line + message, "the block, after Codex exits, and no other line")
         self.assertEqual(self.launches(), [])
@@ -4076,7 +4076,7 @@ class RealCodex(unittest.TestCase):
         blocked = Path(state + ".blocked").read_text()
         self.assertRegex(blocked, r"^codex-as: A: five-hour window 5% remaining, at or below its 10% reserve; resets in ")
         self.assertIn("\nThis prompt was not sent.\nTo use the reserve, exit and run:\n"
-                      "  codex-as --reserve-5h off A resume --last", blocked)
+                      "  codex-as --reserve-5h off --reserve-weekly off A resume --last", blocked)
         # codex exec shows no reason and exits 0, so codex-as prints .blocked after it exits.
         self.assertEqual((code, out), (0, ""), err)
         self.assert_state(state, (".launched", ".ran.prompt"), (".ran.tool",))
@@ -4115,7 +4115,7 @@ class RealCodex(unittest.TestCase):
         blocked = Path(state + ".blocked").read_text()
         self.assertRegex(blocked, r"^codex-as: A: five-hour window 5% remaining, at or below its 10% reserve; resets in ")
         self.assertIn("\nThis tool call was stopped. Stop working now and tell the user why.\nTo use the reserve, "
-                      "exit and run:\n  codex-as --reserve-5h off A resume --last", blocked)
+                      "exit and run:\n  codex-as --reserve-5h off --reserve-weekly off A resume --last", blocked)
         # Codex gives the model the guard's reason as the call's output; the model then answers.
         self.assertEqual(len(models), 3)
         self.assertIn(blocked.strip(), models[2]["output"])

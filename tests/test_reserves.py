@@ -312,7 +312,7 @@ class Messages(unittest.TestCase):
         status = reserve.WindowStatus("weekly", D(10), reserve.AT_RESERVE, D(9), NOW + 183600)
         self.assertEqual(reserve.block_text("claude-as", "personal", reserve.Decision(False, "threshold", (status,)), "prompt", NOW),
             "claude-as: personal: weekly window 9% remaining, at or below its 10% reserve; resets in 2d 3h (2027-01-17T11:00:00Z).\n"
-            "This prompt was not sent.\nTo use the reserve, exit and run:\n  claude-as --reserve-weekly off personal --continue")
+            "This prompt was not sent.\nTo use the reserve, exit and run:\n  claude-as --reserve-5h off --reserve-weekly off personal --continue")
 
     def test_two_windows_a_family_and_no_reset(self):
         statuses = (reserve.WindowStatus("five_hour", D(5), reserve.AT_RESERVE, D(0), None),
@@ -353,7 +353,25 @@ class Messages(unittest.TestCase):
         self.assertEqual(reserve.relaunch("codex-as", "lab", ("weekly", "five_hour")),
                          "codex-as --reserve-5h off --reserve-weekly off lab resume --last")
         self.assertEqual(reserve.relaunch("claude-as", "personal", ("weekly",)),
-                         "claude-as --reserve-weekly off personal --continue")
+                         "claude-as --reserve-5h off --reserve-weekly off personal --continue")
+
+    def test_relaunch_keeps_the_reserve_of_a_window_above_it(self):
+        """The command is the refused launch with the windows at their reserve off, whatever the configuration says
+        of the other: a flag's reserve is not lost, and one that a flag turned off does not come back."""
+        for tool, tail in (("claude-as", "lab --continue"), ("codex-as", "lab resume --last")):
+            for enabled, windows, flags in (
+                    ({"five_hour": D(10), "weekly": D(40)}, ("five_hour",), ["off", "40"]),
+                    ({"five_hour": D("12.50"), "weekly": D(40)}, ("weekly",), ["12.5", "off"]),
+                    ({"weekly": D(10)}, ("weekly",), ["off", "off"]),
+                    ({"five_hour": D(0), "weekly": D(100)}, ("five_hour", "weekly"), ["off", "off"])):
+                with self.subTest(tool=tool, enabled=enabled, windows=windows):
+                    command = reserve.relaunch(tool, "lab", windows, enabled)
+                    self.assertEqual(command, f"{tool} --reserve-5h {flags[0]} --reserve-weekly {flags[1]} {tail}")
+                    # The launcher reads the command back as this launch's policy without the refused windows.
+                    overrides, _ = reserve.split_flags(command.split()[1:])
+                    for window in reserve.WINDOWS:
+                        kept = None if window in windows else enabled.get(window)
+                        self.assertEqual(getattr(overrides, window), reserve.OFF if kept is None else kept)
 
     def test_a_past_reset_shows_no_negative_span(self):
         status = reserve.WindowStatus("five_hour", D(10), reserve.AT_RESERVE, D(10), NOW - 30)

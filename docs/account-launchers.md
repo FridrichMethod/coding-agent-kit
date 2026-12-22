@@ -206,7 +206,7 @@ Every refusal has one layout: a line with the launcher, the account and the reas
 claude-as: personal: weekly window 8.5% remaining, at or below its 10% reserve; resets in 2d 3h (2027-01-17T11:02:00Z).
 This prompt was not sent.
 To use the reserve, exit and run:
-  claude-as --reserve-weekly off personal --continue
+  claude-as --reserve-5h off --reserve-weekly off personal --continue
 ```
 
 A blind session:
@@ -235,7 +235,7 @@ Each window at its reserve gets a sentence of its own, with the time to its rese
 
 ### The relaunch
 
-The way out is a relaunch: exit the session and run the command the message names. It turns off, for that launch only, the reserve of each window at its reserve (both, for a blind session or a failure) and continues the session: `claude-as ... --continue` the directory's most recent conversation, `codex-as ... resume --last` the directory's newest interactive session; add your other arguments as usual. After a refused headless run (`exec`, `review`), the codex-as command opens the TUI on that interactive session and does not continue the headless run's own session: to continue it, add `--include-non-interactive` to the command, or run the headless command again with the flags the message names. Nothing is stored: the next launch without the flags has its reserves again, and once the window that refused has reset, a launch with the reserve works as before. Until the reset time the message shows, a Codex reading that is out of date goes on refusing the first prompt of later launches with the reserve, unless a session of the account with a usage reserve reads a newer reply first ([what it does not stop](#what-it-does-not-stop) has the ways out). To keep a window off for one account, set it to `"off"` in that account's table (see [configuration](configuration.md#usage-reserves)).
+The way out is a relaunch: exit the session and run the command the message names. It turns off, for that launch only, the reserve of each window at its reserve (both, for a blind session or a failure) and continues the session: `claude-as ... --continue` the directory's most recent conversation, `codex-as ... resume --last` the directory's newest interactive session; add your other arguments as usual. It names both flags, so the other window stays as the refused session had it, with its reserve (`--reserve-weekly 40`) or `off`, whatever the configuration says. After a refused headless run (`exec`, `review`), the codex-as command opens the TUI on that interactive session and does not continue the headless run's own session: to continue it, add `--include-non-interactive` to the command, or run the headless command again with the flags the message names. Nothing is stored: the next launch without the flags has its reserves again, and once the window that refused has reset, a launch with the reserve works as before. Until the reset time the message shows, a Codex reading that is out of date goes on refusing the first prompt of later launches with the reserve, unless a session of the account with a usage reserve reads a newer reply first ([what it does not stop](#what-it-does-not-stop) has the ways out). To keep a window off for one account, set it to `"off"` in that account's table (see [configuration](configuration.md#usage-reserves)).
 
 ### claude-as with a reserve
 
