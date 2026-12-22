@@ -9,6 +9,7 @@ import signal
 import subprocess
 import sys
 import time
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -83,6 +84,44 @@ class Installations(fixture.Fixture):
                         self.assertIsNone(fixture.check.update_source(self.config, brew))
                         which.return_value = "/another/bin/brew"
                         self.assertIsNone(fixture.check.update_source(self.config, link))
+
+    def test_a_linked_npm_prefix_is_the_installation_it_links_to(self):
+        """fnm and nvm put a link to the selected Node version on PATH."""
+        npm = self.home / "versions/v24/lib/node_modules/@openai/codex/bin/codex.js"
+        npm.parent.mkdir(parents=True)
+        npm.touch()
+        real = self.home / "versions/v24/bin"
+        real.mkdir()
+        (real / "codex").symlink_to(npm)
+        for name in ("node", "npm"):
+            (real / name).touch(mode=0o755)
+        prefix = self.home / "current"
+        prefix.symlink_to(real.parent)
+        with patch.dict(os.environ, {"PATH": str(prefix / "bin")}, clear=True):
+            self.assertEqual(fixture.check.update_source(self.config, prefix / "bin/codex"), "npm")
+            with patch.dict(os.environ, {"npm_config_prefix": "/another"}):
+                self.assertIsNone(fixture.check.update_source(self.config, prefix / "bin/codex"))
+        with patch.dict(os.environ, {"PATH": str(real)}, clear=True):
+            self.assertIsNone(fixture.check.update_source(self.config, prefix / "bin/codex"))
+
+    def test_a_standalone_installation_below_a_linked_home(self):
+        """The visible link may name the home as HOME spells it or by its real path."""
+        exe = self.root / "packages/standalone/releases/0.178.0-test/bin/codex"
+        exe.parent.mkdir(parents=True)
+        exe.touch(mode=0o755)
+        (self.root / "packages/standalone/current").symlink_to("releases/0.178.0-test")
+        (self.base / "linked").symlink_to(self.home)
+        config = SimpleNamespace(home=self.base / "linked", codex_home=self.base / "linked/.codex")
+        command = config.home / ".local/bin/codex"
+        command.parent.mkdir(parents=True)
+        for home in (config.codex_home, self.root):
+            with self.subTest(home=home), patch.dict(os.environ, {}, clear=True):
+                command.unlink(missing_ok=True)
+                command.symlink_to(home / "packages/standalone/current/bin/codex")
+                self.assertEqual(fixture.check.update_source(config, command), "standalone")
+                command.unlink()
+                command.symlink_to(home / "packages/standalone/releases/0.178.0-test/bin/codex")
+                self.assertIsNone(fixture.check.update_source(config, command), "a pinned release")
 
 
 class UpdatePrompt(unittest.TestCase):

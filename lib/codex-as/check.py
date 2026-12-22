@@ -68,7 +68,9 @@ def update_source(config, codex):
         # Respect pinned versions, daemon-only installs and alternate commands.
         directory = Path(os.environ.get("CODEX_INSTALL_DIR") or config.home / ".local/bin")
         visible = directory / "codex"
-        targets = {standalone / "current/bin/codex", standalone / "current/codex"}
+        # The installer's links keep the caller's spelling of the home, which may lie below a linked directory.
+        targets = {home / "packages/standalone/current" / name for home in (config.codex_home, config.codex_home.resolve())
+                   for name in ("bin/codex", "codex")}
         if (directory.is_absolute() and link_target(visible) in targets and visible.resolve() == exe
                 and (command in targets or link_target(command) in targets | {visible})
                 and os.environ.get("CODEX_RELEASE", "") in ("", "latest")
@@ -82,7 +84,7 @@ def update_source(config, codex):
     if command.parts[-2:] != ("bin", "codex"):
         return None
     prefix = command.parent.parent
-    if (exe == prefix / "lib/node_modules/@openai/codex/bin/codex.js"
+    if (exe == prefix.resolve() / "lib/node_modules/@openai/codex/bin/codex.js"
             and all(shutil.which(name) == str(command.parent / name) for name in ("npm", "node"))
             and all(Path(value) == prefix for key, value in os.environ.items() if key.lower() == "npm_config_prefix")
             and "bun" not in os.environ.get("npm_execpath", "")
