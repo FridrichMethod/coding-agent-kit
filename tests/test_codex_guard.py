@@ -768,6 +768,12 @@ class RunAttribution(Fixture):
         self.assertEqual(self.threads(["exec", "go"], self.t0 - 1, self.t0 + 10), ([], [[path]], []))
         self.assertEqual(launch.session_meta(path)["id"], self.THREAD)
 
+    def test_a_long_run_is_read_back_only_to_its_newest_call(self):
+        path = self.rollout(self.THREAD, [CALL] * 3 + [ANSWER])
+        with patch.object(launch.usage, "parsed", wraps=launch.usage.parsed) as parsed:
+            self.assertEqual(launch.activity([path], self.t0 - 1, self.t0 + 10), (True, True, True))
+        self.assertEqual(parsed.call_count, 2)
+
     def test_a_call_followed_by_more_output_than_one_read_counts(self):
         output = {"type": "response_item", "payload": {"type": "function_call_output", "call_id": "call-1",
                                                        "output": "x" * (2 * launch.usage.TAIL)}}
@@ -1241,6 +1247,8 @@ NOTICE = ("codex-as: A: the usage reserve may not have been enforced in this run
 ANSWER = {"type": "response_item", "payload": {"type": "message", "role": "assistant", "content": []}}
 CALL = {"type": "response_item", "payload": {"type": "function_call", "name": "exec_command", "arguments": "{}",
                                              "call_id": "call-1"}}
+PROMPT = {"type": "response_item", "payload": {"type": "message", "role": "user", "content": []}}
+COMPACTED = {"type": "compacted", "payload": {"message": ""}}
 SCRIPTS = [{"type": "response_item", "payload": {"type": "custom_tool_call", "name": "exec", "call_id": "call-1",
                                                  "input": script}}
            for script in ("text(1 + 1)", "text(await tools.exec_command({cmd: 'true'}))")]
@@ -2405,6 +2413,8 @@ class GuardedLaunch(unittest.TestCase):
             ([ANSWER, snapshot(20.0)], ["prompt"], None),
             ([ANSWER, SCRIPTS[0], snapshot(20.0)], ["prompt"], None),  # code mode without a nested call
             ([ANSWER, SCRIPTS[1], snapshot(20.0)], ["prompt"], "the guard's tool hook"),
+            ([ANSWER, snapshot(20.0), COMPACTED, NO_LIMITS], [], None),  # /compact alone, for which no hook runs
+            ([PROMPT, ANSWER, COMPACTED, snapshot(20.0)], [], "the guard's hooks"),  # a compaction in a prompt's turn
             ([], [], None),  # no model request
         )
         sessions = self.root / "sessions"

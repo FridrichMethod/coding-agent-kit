@@ -509,7 +509,7 @@ STAMPED = 0.001
 # The session_meta source of the sessions each guarded form starts: the TUI's, and exec's and review's.
 SOURCES = {"interactive": "cli", "headless": "exec"}
 HEADS = 1024  # session_meta lines read after a run
-RELEVANT = (b"token_count", b"response_item", b"token_usage_record")  # the lines activity() parses
+RELEVANT = (b"token_count", b"response_item", b"token_usage_record", b"compacted")  # the lines activity() parses
 # A rollout is opened after a run when its file time is at most this many seconds before the run: on a
 # network home directory the file's time comes from the file server's clock, which may lag this host's
 # (Kerberos, under which NFSv4 often runs, refuses a skew above 5 minutes). The lines' own times, which
@@ -723,10 +723,13 @@ def activity(paths, begun, ended):
     """(written, requested, tools) of the rollouts at PATHS between BEGUN and ENDED: a line, a model
     request (a line of a model response, usage.responded, or a usable rate-limit snapshot, which a
     reply without rate-limit headers does not leave), and a call that a tool hook sees. Each rollout is
-    read as span() reads it; inherited lines never count. These lines are the only evidence of a model
-    request: nothing else of the run, such as its exit status or output, is read."""
-    written = requested = tools = False
+    read as span() reads it, back to the newest such call, which shows all three; inherited lines never
+    count. A session compacted without a user message in that time (/compact) made no request that a hook
+    sees. These lines are the only evidence of a model request: nothing else of the run, such as its exit
+    status or output, is read."""
+    written = requested = False
     for path in paths:
+        asked = compacted = prompted = False
         try:
             with usage.opened(path) as stream:
                 for raw in span(stream, begun, ended):
@@ -737,13 +740,17 @@ def activity(paths, begun, ended):
                     if found is None or usage.inherited(found[0]):
                         continue
                     _, kind, payload, ptype = found
+                    if usage.hooked(kind, ptype, payload):
+                        return True, True, True
                     if kind == "event_msg" and ptype == "token_count":
-                        requested = requested or usage.usable(payload.get("rate_limits")) is not None
-                    requested = requested or usage.responded(kind, ptype, payload)
-                    tools = tools or usage.hooked(kind, ptype, payload)
+                        asked = asked or usage.usable(payload.get("rate_limits")) is not None
+                    asked = asked or usage.responded(kind, ptype, payload)
+                    compacted = compacted or kind == "compacted"
+                    prompted = prompted or kind == "response_item" and payload.get("role") == "user"
         except OSError:
-            continue
-    return written, requested, tools
+            pass  # what was read of it counts
+        requested = requested or asked and (prompted or not compacted)
+    return written, requested, False
 
 
 def missed(views, prompt):
@@ -1182,7 +1189,9 @@ def launch_account(config, args, reserves, attempt=None, *, allow_update=True):
             # Use a fresh open-file description: surviving descendants still hold SH. Alone: no other
             # client of the account at the run's start or end, and none arrived meanwhile.
             alone = post_run(layout, baseline) and alone and layout.size == arrived
-            threads = None if state is None else this_run(layout, plan, baseline, begun, ended, alone)
+            # A tool hook that ran leaves nothing to look for in the sessions (unenforced).
+            threads = (None if state is None or os.path.lexists(state + ".ran.tool")
+                       else this_run(layout, plan, baseline, begun, ended, alone))
             witnessed = None
             if os.path.lexists(layout.target):
                 witnessed = remember(config, layout, plan=plan, begun=begun, state=state)

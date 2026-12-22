@@ -667,7 +667,10 @@ user hook and never count. The evidence is in the rollout lines stamped during
 the run: a model request is a line of a model response or a usable rate-limit
 snapshot, and a tool call one that the tool hook sees. Of a code-mode `exec`
 only the calls nested in its script reach the hook, so it counts when the
-script names `tools`, the object that makes them.
+script names `tools`, the object that makes them. No hook runs for `/compact`,
+so the model responses of a session count for nothing when the run compacted
+it and wrote no user message there. A `/compact` that is interrupted or fails
+leaves no such trace and gives the warning when the run made no other request.
 
 - The run's own, which give the warning and remove the marker: the sessions
   it resumed by id (a fork's source is not one); for a headless run, the exec sessions started in
