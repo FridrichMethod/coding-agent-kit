@@ -81,11 +81,13 @@ function passHome(home) {
   return { account: home, skip: `it is not an account home of ${shared}` };
 }
 
-// Rollouts under sessions/ and archived_sessions/ last changed before the
-// cutoff, oldest first. A linked sessions folder is followed; links inside it
-// are not.
-function expiredRollouts(home, cutoffMs) {
-  const found = [];
+// Sessions (only the one with the ID ONLY, if given) whose rollouts under
+// sessions/ and archived_sessions/ all last changed before the cutoff, oldest
+// first. Each time its history is reverted, a session gets a further rollout,
+// and Codex never writes the earlier ones again. A linked sessions folder is
+// followed; links inside it are not.
+function expiredRollouts(home, cutoffMs, only) {
+  const found = new Map();
   const walk = (dir) => {
     let entries;
     try {
@@ -99,18 +101,20 @@ function expiredRollouts(home, cutoffMs) {
         walk(file);
         continue;
       }
-      const match = entry.isFile() && ROLLOUT.exec(entry.name);
-      if (!match) continue;
+      const id = entry.isFile() && ROLLOUT.exec(entry.name)?.[1];
+      if (!id || (only && id !== only)) continue;
+      const session = found.get(id) || { id, files: [], mtimeMs: 0 };
+      session.files.push(file);
       try {
-        const { mtimeMs } = fs.statSync(file);
-        if (mtimeMs < cutoffMs) found.push({ id: match[1], file, mtimeMs });
+        session.mtimeMs = Math.max(session.mtimeMs, fs.statSync(file).mtimeMs);
       } catch {
-        // Gone since the listing.
+        session.mtimeMs = Infinity; // Gone since the listing, or unreadable: not known to be old.
       }
+      found.set(id, session);
     }
   };
   for (const name of ['sessions', 'archived_sessions']) walk(path.join(home, name));
-  return found.sort((a, b) => a.mtimeMs - b.mtimeMs);
+  return [...found.values()].filter(({ mtimeMs }) => mtimeMs < cutoffMs).sort((a, b) => a.mtimeMs - b.mtimeMs);
 }
 
 // Removes the date folders under sessions/ that a pass left empty.
@@ -150,16 +154,24 @@ function prune({ days, env = process.env, nowMs = Date.now(), budgetMs = PASS_BU
   if (target.account) log(`${target.account} is a codex-as account home; deleting through its shared codex home ${home}`);
   const deleteEnv = target.account ? { ...env, CODEX_HOME: home } : env;
   const deleteArgs = target.account ? [...NO_STORED_LOGIN, 'delete', '--force'] : ['delete', '--force'];
-  const expired = expiredRollouts(home, nowMs - keep * DAY_MS);
+  const cutoffMs = nowMs - keep * DAY_MS;
+  const expired = expiredRollouts(home, cutoffMs);
   log(`${expired.length} sessions in ${home} unchanged for more than ${keep} days`);
   const result = { deleted: 0, failed: 0, left: 0 };
   const removed = [];
   const started = Date.now();
-  for (const [index, { id, file }] of expired.entries()) {
+  for (const [index, { id }] of expired.entries()) {
     if (Date.now() - started > budgetMs) {
       result.left = expired.length - index;
       log(`time budget spent; ${result.left} left for the next pass`);
       break;
+    }
+    // The deletes before this one can take minutes, and Codex's shared app
+    // server deletes a session that is open.
+    const [session] = expiredRollouts(home, cutoffMs, id);
+    if (!session) {
+      log(`kept ${id}: changed or gone since the listing`);
+      continue;
     }
     const run = spawnSync(codex, [...deleteArgs, id], {
       env: deleteEnv,
@@ -174,7 +186,7 @@ function prune({ days, env = process.env, nowMs = Date.now(), budgetMs = PASS_BU
     }
     if (run.status === 0) {
       result.deleted += 1;
-      removed.push(file);
+      removed.push(...session.files);
       log(`deleted ${id}`);
     } else {
       result.failed += 1;

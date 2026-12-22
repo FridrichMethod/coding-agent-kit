@@ -129,6 +129,32 @@ test('expired rollouts: only rollout names past the cutoff, archived ones too, o
   assert.deepEqual(found.map(({ id }) => id), [older.id, old.id, forked.id]);
 });
 
+test('expired rollouts: a session counts by its newest rollout, and once', () => {
+  const { home } = scratch();
+  const used = rollout(home, { age: 200 * DAY });
+  rollout(home, { age: DAY, id: used.id, suffix: `_${uuid()}`, folder: 'sessions/2026/05/31' });
+  const unused = rollout(home, { age: 200 * DAY });
+  rollout(home, { age: 100 * DAY, id: unused.id, suffix: `_${uuid()}`, folder: 'archived_sessions' });
+  assert.deepEqual(expiredRollouts(home, NOW - 90 * DAY).map(({ id, files }) => [id, files.length]), [[unused.id, 2]]);
+});
+
+test('a pass keeps a session used or reverted, and passes over one deleted, while it deletes others', () => {
+  const { root, home } = scratch();
+  const codex = fakeCodex(root);
+  const first = rollout(home, { age: 120 * DAY });
+  const used = rollout(home, { age: 110 * DAY });
+  // A revert leaves the listed rollout as it is and starts another one.
+  const reverted = rollout(home, { age: 105 * DAY });
+  const gone = rollout(home, { age: 100 * DAY });
+  fs.appendFileSync(codex.script, `touch '${used.file}' '${reverted.file.replace(/\.jsonl$/, `_${uuid()}.jsonl`)}'; rm -f '${gone.file}'\n`);
+  const lines = [];
+  const result = prune({ days: 90, nowMs: NOW, codex: codex.script, env: { ...process.env, CODEX_HOME: home, FAKE_CODEX_LOG: codex.log }, log: (line) => lines.push(line) });
+  assert.deepEqual(result, { deleted: 1, failed: 0, left: 0 });
+  assert.deepEqual(calls(codex.log), [`delete --force ${first.id}`]);
+  assert.ok(fs.existsSync(used.file) && fs.existsSync(reverted.file));
+  assert.deepEqual(lines.slice(2, 5), [used, reverted, gone].map(({ id }) => `kept ${id}: changed or gone since the listing`));
+});
+
 test('expired rollouts: a linked sessions folder is followed, links inside it are not', () => {
   const { root, home } = scratch();
   const shared = path.join(root, 'shared');

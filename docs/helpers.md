@@ -129,11 +129,11 @@ Each helper exports `main`, which does what running the file does.
 Codex keeps every session until someone deletes it, while Claude Code
 deletes the transcripts that have been inactive for `cleanupPeriodDays`.
 `prune-codex-sessions.cjs` applies the same rule to Codex: it deletes each
-session whose rollout under `<codex_home>/sessions/` or
-`<codex_home>/archived_sessions/` has not changed for a number of days (90
+session whose rollouts under `<codex_home>/sessions/` and
+`<codex_home>/archived_sessions/` have not changed for a number of days (90
 by default), oldest first, by running `codex delete --force ID`, so Codex
 removes its own records of the session (the thread list and the paginated
-history in its SQLite home) together with the file. A deleted session can
+history in its SQLite home) together with the files. A deleted session can
 no longer be resumed.
 
 It runs as an async Codex `SessionStart` hook: Codex starts it in the
@@ -176,8 +176,11 @@ writes what it did to `last-run.log` beside `last-run`, never to stdout.
   SQLite home holds for it stay.
 - A pass stops when `codex` is not on the hook's `PATH`; a session that
   `codex delete` refuses stays, and the log names it.
-- It judges a session by its rollout's modification time alone, so a
-  pinned thread is deleted like any other.
+- It judges a session by the newest modification time of its rollouts alone
+  (Codex starts another one when the session's history is reverted), and
+  again just before it deletes the session. So a pinned thread is deleted
+  like any other, one that is open but unused can be, and Codex deletes the
+  session's subagents with it, recent ones too.
 - Disk space that SQLite frees stays inside its files for reuse; they do
   not shrink.
 - On Windows it does nothing.
