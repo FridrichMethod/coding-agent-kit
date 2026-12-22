@@ -573,6 +573,21 @@ class CodexAs(unittest.TestCase):
                 self.assertEqual(len(run.prompts), 1)
                 self.assertEqual(daemon.archived, {ids[2]})
 
+    def test_a_lease_removed_while_it_is_opened_is_taken_again(self):
+        handoff = self.handoff_fixture()[3].launcher.handoff
+        journal = self.base / 'fixture.handoff.json'
+        real, opened = os.open, []
+
+        def finished_meanwhile(path, *args, **kwargs):
+            fd = real(path, *args, **kwargs)
+            if not opened:
+                os.unlink(path)  # the takeover that held the lease ends here
+            opened.append(path)
+            return fd
+
+        with patch.object(handoff.os, 'open', new=finished_meanwhile), handoff.lease(journal):
+            self.assertEqual(opened, [journal.with_suffix('.lock')] * 2)
+
     def test_native_group_writable_lock_is_accepted_only_in_private_directory(self):
         daemon, ids, attempts, run = self.handoff_fixture()
         (self.codex / 'thread-writer-locks' / (ids[0] + '.lock')).chmod(0o664)
