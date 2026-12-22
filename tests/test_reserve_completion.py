@@ -19,6 +19,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import shlex
 import shutil
 import signal
 import stat
@@ -173,14 +174,17 @@ class Fixture:
         self.env = {"HOME": str(self.home), "LC_ALL": "C", "NATIVE_LOG": str(self.natives),
                     "PATH": os.pathsep.join((str(self.fakes), os.environ.get("PATH", "/usr/bin:/bin")))}
 
-    def complete(self, tool, words, prelude="", cword=None):
+    def complete(self, tool, words, prelude="", cword=None, gap=False):
         """What the completion of TOOL offers after TOOL WORDS, the word at index CWORD of WORDS
-        (default: the last one) being completed with the cursor at its end."""
+        (default: the last one) being completed with the cursor at its end or, in Bash with GAP,
+        in the gap before it."""
         cword = len(words) - 1 if cword is None else cword
         if self.shell == "bash":
-            point = len(" ".join((tool, *words[:cword + 1])))
+            point = len(" ".join((tool, *words[:cword], ""))) if gap else len(" ".join((tool, *words[:cword + 1])))
+            typed = "" if gap else words[cword]
             script = (f'{prelude}source "$1"; shift; COMP_WORDS=("$@"); COMP_CWORD={cword + 1}; '
-                      f'COMP_LINE="${{COMP_WORDS[*]}}"; COMP_POINT={point}; _{tool.replace("-", "_")}; '
+                      f'COMP_LINE="${{COMP_WORDS[*]}}"; COMP_POINT={point}; '
+                      f'_{tool.replace("-", "_")} {tool} {shlex.quote(typed)} "${{COMP_WORDS[COMP_CWORD - 1]}}"; '
                       '[ "${#COMPREPLY[@]}" -eq 0 ] || printf "%s\\n" "${COMPREPLY[@]}"')
             command = ["bash", "--noprofile", "--norc", "-c", script, "bash", self.bash_file(tool), tool, *words]
         else:
@@ -189,8 +193,8 @@ class Fixture:
             command = ["zsh", "-f", "-c", script, "zsh", self.zsh_dir(), tool, *words]
         return run(command, self.shell_env(), self.base)
 
-    def assertOffers(self, tool, words, expected, prelude="", cword=None):
-        result = self.complete(tool, words, prelude, cword)
+    def assertOffers(self, tool, words, expected, prelude="", cword=None, gap=False):
+        result = self.complete(tool, words, prelude, cword, gap)
         # A zsh completion function returns 1 when it offers nothing.
         code = 1 if self.shell == "zsh" and not expected else 0
         self.assertEqual((result.returncode, result.stdout.splitlines(), result.stderr), (code, expected, ""),
@@ -461,6 +465,35 @@ class Installed(Fixture):
 @unittest.skipUnless(shutil.which("bash"), "bash not installed")
 class RepositoryBash(Repository, Behaviour, unittest.TestCase):
     shell = "bash"
+
+    def test_a_gap_before_a_typed_word_completes_an_empty_word(self):
+        for tool in TOOLS:
+            name, native = ACCOUNTS[tool][0], NATIVE_STANDINS["bash"].format(NATIVE[tool])
+            self.assertOffers(tool, ["exec", "p"], ACCOUNTS[tool], cword=0, gap=True)
+            self.assertOffers(tool, ["--reserve-5h", name], SHORT, cword=1, gap=True)
+            self.assertOffers(tool, [name, "--model", "m"], FIRST_NATIVE[tool], cword=1, gap=True)
+            words = "|".join((NATIVE[tool], "x", "hi"))
+            line = words.replace("|", " ")
+            self.assertOffers(tool, [name, "x", "hi"],
+                              [f"native:{words}:2:{NATIVE[tool]}||x:{line}:{len(line) - 2}"], native, cword=2, gap=True)
+            self.assertOffers(tool, [f'"{name[0]} '], [])  # a blank inside an open quote is no gap
+        self.assertOffline(listed=True)
+
+    def test_after_name_bash_falls_back_to_files_and_loads_the_native_codex_file(self):
+        # Stand-ins: the compopt builtin works in a completion only, and bash-completion defines the loader.
+        files = "compopt -o bashdefault -o default"
+        compopt = "compopt() { printf 'compopt %s\\n' \"$*\"; }\n"
+        loader = compopt + '__load_completion() { [ "$1" != codex ] || ' + NATIVE_STANDINS["bash"].format("codex").strip() + "; }\n"
+        for tool in TOOLS:
+            name = ACCOUNTS[tool][0]
+            self.assertOffers(tool, [name, "x", "im"], [files], compopt)
+            self.assertOffers(tool, [name, "x", "im"], [files, native_call(tool, ["x", "im"])],
+                              compopt + NATIVE_STANDINS["bash"].format(NATIVE[tool]))
+            for words in (["im"], [name, "im"], ["--info", name, "im"], ["-x", name, "x", "im"],
+                          ["--reserve-5h", "200", name, "x", "im"]):
+                self.assertOffers(tool, words, [], loader)
+        self.assertOffers("codex-as", ["A", "x", "im"], [files, native_call("codex-as", ["x", "im"])], loader)
+        self.assertOffline(listed=True)
 
 
 @unittest.skipUnless(shutil.which("zsh"), "zsh not installed")

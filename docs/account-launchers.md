@@ -430,7 +430,9 @@ tenth percentage, then every whole percentage matching the prefix) and
 then the remaining flag or account names. For ordinary launches the
 completions suggest a supported scope after `NAME`, then delegate to the
 native completion when available. Bash adjusts the cursor and command
-line to the native arguments.
+line to the native arguments, and has bash-completion load an installed
+Codex completion. File names complete where the native completion is
+missing, in Bash (4 or newer) also where it offers nothing.
 
 fzf-tab uses the same candidates. Normal Tab works without fzf. If an
 open shell has cached completions from another kit version, open a new
