@@ -408,6 +408,12 @@ class CodexUsage(unittest.TestCase):
         self.assertEqual(self.latest(), {"primary": {"used_percent": 8.0, "window_minutes": 300, "resets_at": NOW + 3600},
                                          "secondary": None, "seen_at": NOW - 20})
 
+    def test_an_unusable_slot_leaves_the_other_window(self):
+        """window_minutes 0 occurs: the other window of the same line still counts, as the guard reads it."""
+        rates = dict(limits(None, 40.0), primary=slot(5.0, 0))
+        rollout(self.root, THREAD, [(NOW - 20, limits(8.0)), (NOW, rates)])
+        self.assertEqual(self.latest(), {"primary": None, "secondary": slot(40.0, 10080), "seen_at": NOW})
+
     def test_files_untouched_during_the_run_are_not_read(self):
         path = rollout(self.root, THREAD, [(NOW, limits(30.0))])
         os.utime(path, (NOW - 3600, NOW - 3600))

@@ -311,10 +311,10 @@ def snapshots(stream, started, ended):
             when = moment(line.get("timestamp"))
             if when is None or not started <= when <= ended + SLACK:
                 continue
-            windows = {key: window(limits.get(key)) for key in ("primary", "secondary")}
         except (ValueError, KeyError, TypeError, RecursionError):
             continue
-        if any(windows.values()):
+        windows = usable(limits)
+        if windows:
             yield when, windows
 
 
