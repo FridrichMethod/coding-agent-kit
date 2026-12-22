@@ -1122,6 +1122,10 @@ def main():
         guard_dir = state_directory(metadata, config, "guard")
     if os.path.lexists(secret):
         directory(secret, config)
+        names = os.listdir(secret)
+        # A volume that ignores case, as macOS's does by default, opens another account's token by this name.
+        if not missing and target.name not in names and target.name.lower() in map(str.lower, names):
+            fail(f"no account {account}; a saved account differs from it only in case (claude-as --list).")
     if missing:
         tty = Terminal()
         try:

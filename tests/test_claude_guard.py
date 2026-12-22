@@ -357,6 +357,37 @@ class EveryLaunch(Fixture):
         with unittest.mock.patch.object(Path, "iterdir", return_value=iter(entries)):
             self.assertEqual(launch.accounts(secrets, None), ["work"])
 
+    # launch.py with a secrets directory that lists the names of the first argument.
+    LISTED = ("import os, runpy, sys\n"
+              "names, real = sys.argv[1].split(), os.listdir\n"
+              "os.listdir = lambda path: names if str(path).endswith('/.secrets') else real(path)\n"
+              "del sys.argv[:2]\n"
+              "runpy.run_path(sys.argv[0], run_name='__main__')\n")
+
+    def test_another_spelling_of_a_saved_name_is_refused(self):
+        """A volume that ignores case finds the token of `work` as claude-Work but lists it as claude-work."""
+        secrets = self.home / ".secrets"
+        refused = (1, "", "claude-as: no account Work; a saved account differs from it only in case (claude-as --list).\n")
+        if (secrets / "claude-Work").exists():
+            self.assertEqual(self.run_launcher(["Work"], tty=False), refused)
+        write(secrets / "claude-Work", TOKEN + "\n")
+
+        def run(listed):
+            result = subprocess.run([sys.executable, "-I", "-B", "-S", "-c", self.LISTED, listed,
+                                     str(self.kit / "lib/claude-as/launch.py"), "Work"], cwd=self.cwd, env=self.env,
+                                    stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60)
+            return result.returncode, result.stdout, result.stderr
+
+        self.assertEqual(run("claude-other claude-work"), refused)
+        self.assertEqual(self.records(), [])
+        # The exact name beside another spelling, and a file that the listing missed while it was replaced.
+        for listed in ("claude-work claude-Work", "claude-other"):
+            with self.subTest(listed=listed):
+                self.assertEqual(run(listed), (0, "stdout sentinel\n", ""))
+        secrets.chmod(0o755)
+        self.assertEqual(run("claude-work"),
+                         (1, "", "claude-as: .secrets must be an owned, real directory with permissions 0700.\n"))
+
     def test_remote_control_is_refused_for_its_login(self):
         for args in (["remote-control"], ["rc"], ["--model", "x", "rc"]):
             for flags in (["--reserve-5h", "10"], []):
