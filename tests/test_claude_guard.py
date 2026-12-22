@@ -19,6 +19,7 @@ and ssh shims first on PATH, git allowed the file protocol only and every proxy
 at a closed loopback port.
 """
 
+import ast
 import errno
 import hashlib
 import importlib.util
@@ -321,6 +322,30 @@ class Unguarded(Fixture):
         code, out, err = self.run_launcher(["work", "--settings", "{}"], tty=False)
         self.assertEqual((code, out, err), (0, "stdout sentinel\n", ""))
         self.assertEqual(self.records()[-1]["argv"][1:], ["--settings", "{}"])
+
+
+class EveryLaunch(Fixture):
+    """What claude-as checks with a reserve and without one."""
+
+    # launch.py run as a program by an older Python in which no import but sys works.
+    OLD_PYTHON = ("import builtins, sys\n"
+                  "code = compile(open(sys.argv[1]).read(), sys.argv[1], 'exec')\n"
+                  "sys.version_info, real = (3, 6, 15), builtins.__import__\n"
+                  "def only_sys(name, *rest):\n"
+                  "    if name != 'sys':\n"
+                  "        raise ImportError(name)\n"
+                  "    return real(name, *rest)\n"
+                  "builtins.__import__ = only_sys\n"
+                  "exec(code, {'__name__': '__main__', '__file__': sys.argv[1]})\n")
+
+    def test_an_old_python_gets_one_line_before_any_other_import(self):
+        script = ROOT / "lib/claude-as/launch.py"
+        result = subprocess.run([sys.executable, "-I", "-B", "-S", "-c", self.OLD_PYTHON, str(script), "work"],
+                                env=self.env, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60)
+        self.assertEqual((result.returncode, result.stdout, result.stderr),
+                         (1, "", "claude-as: Python 3.11+ is required; no dependencies installed.\n"))
+        # The whole file is in a grammar such a Python reads, so it gets as far as the check.
+        ast.parse(script.read_text(), feature_version=(3, 6))
 
 
 class Guarded(Fixture):

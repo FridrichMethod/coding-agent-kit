@@ -1,5 +1,11 @@
 """Small adapter for Claude Code setup-token logins; no OAuth endpoints, refresh, logs or credential output."""
 
+import sys
+
+# Before any other import, which an older Python may lack; the file keeps to a grammar that Python 3.6 reads.
+if sys.version_info < (3, 11):
+    sys.exit("claude-as: Python 3.11+ is required; no dependencies installed.")
+
 import codecs
 from dataclasses import dataclass, field
 import hashlib
@@ -13,7 +19,6 @@ import shlex
 import shutil
 import stat
 import subprocess
-import sys
 import tempfile
 import termios
 import time
@@ -822,7 +827,7 @@ def enroll(executable, tty):
             try:
                 child = subprocess.Popen([executable, "setup-token"], env=env, stdin=tty,
                                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-                while chunk := os.read(child.stdout.fileno(), 4096):
+                for chunk in iter(lambda: os.read(child.stdout.fileno(), 4096), b""):
                     capture.feed(chunk)
                 if child.wait() == 0 and capture.token:
                     return capture.token
@@ -1045,7 +1050,8 @@ def main():
     reserve = kit_module("reserve")
     # The reserve flags come first, before NAME; without them the arguments are unchanged.
     overrides, rest = reserve.split_flags(sys.argv[1:])
-    if rest and rest[0] not in OPTIONS and PLAIN.fullmatch(rest[0]) and (word := shown(rest[0])):
+    word = shown(rest[0]) if rest and rest[0] not in OPTIONS and PLAIN.fullmatch(rest[0]) else None
+    if word:
         fail(f"{word} is not a claude-as option; native options go after NAME (claude-as NAME {word} ...)")
     account, *args = rest
     # As in codex-as, no name starts with -, so a mistyped option is never enrolled.
@@ -1120,9 +1126,6 @@ def main():
 
 
 if __name__ == "__main__":
-    if sys.version_info < (3, 11):
-        print(styled("claude-as: Python 3.11+ is required; no dependencies installed.", "31", 2), file=sys.stderr)
-        sys.exit(1)
     os.umask(0o077)
     try:
         main()
