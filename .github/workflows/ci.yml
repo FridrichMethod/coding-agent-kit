@@ -28,7 +28,7 @@ jobs:
           python-version: "3.11"
       - uses: actions/setup-node@v6
         with:
-          node-version: "24"
+          node-version: "22"
           package-manager-cache: false
       # --ci requires zsh for the zsh launcher and completion cases; dash, the
       # image's /bin/sh, runs install.sh in the standalone end-to-end test,

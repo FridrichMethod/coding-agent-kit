@@ -71,8 +71,9 @@ launchers and of usage reserves, and what they cover.
 ## CI
 
 CI runs the suite on Linux and on macOS with the system Bash 3.2, and every
-pre-commit hook on Linux. The Linux job installs GNU Stow and fails if the
-folded Stow cases did not run; macOS skips them. It runs on pull requests, on
+pre-commit hook on Linux. The Linux job runs on the minimum versions, Python
+3.11 and Node.js 22, installs GNU Stow and fails if the folded Stow cases did
+not run; macOS skips them. CI runs on pull requests, on
 pushes to `main` and on pushes to `ci/**` branches, so a change can be
 checked on both before `main` is fast-forwarded to it, and on pushed `v*`
 tags, where it fails unless each `vX.Y.Z` tag on the commit names the
