@@ -35,11 +35,12 @@ die() {
 }
 
 # The commands under test see only these tools, the fakes and the install's bin.
+# macOS has no timeout, which install.sh does without.
 SHELLS=(/bin/sh bash)
-for tool in sh bash dash python3 git tar sort sed cat dirname readlink mkdir ln rm mv rmdir cksum env sleep node; do
-    if command -v "$tool" >/dev/null 2>&1; then
-        ln -s "$(command -v "$tool")" "$TOOLS/$tool"
-    elif [[ "$tool" != dash ]]; then
+for tool in sh bash dash python3 git tar sort sed cat dirname readlink mkdir ln rm mv rmdir cksum env sleep node true timeout; do
+    if type -P "$tool" >/dev/null; then
+        ln -s "$(type -P "$tool")" "$TOOLS/$tool"
+    elif [[ "$tool" != dash && "$tool" != timeout ]]; then
         die "the suite needs $tool."
     fi
 done
@@ -650,6 +651,37 @@ expect channel-none 1 '' "install.sh: $URL has no release in channel 0.9."
 run activate-checkout "$ROOT/install.sh" --activate
 expect activate-checkout 1 '' 'install.sh: --activate works only in a release of the managed root.'
 logged ''
+
+printf '==> Ctrl-C at a terminal ends a run that waits for git\n'
+home interrupt
+cat >"$TMP/ssh" <<EOF
+#!/bin/sh
+# ls-remote is answered at once; the clone goes on after 5 s.
+if [ -e "$TMP/listed" ]; then
+    : >"$TMP/cloning"
+    sleep 5
+fi
+: >"$TMP/listed"
+for command; do :; done
+exec sh -c "\$command"
+EOF
+chmod 755 "$TMP/ssh"
+run interrupt CODING_AGENT_KIT_REPO_URL="ssh://host$REMOTE" GIT_SSH_COMMAND="$TMP/ssh" \
+    python3 -I -c 'import os, pty, signal, sys, time
+pid, fd = pty.fork()
+if pid == 0:
+    signal.signal(signal.SIGINT, signal.SIG_DFL)
+    os.execvp(sys.argv[2], sys.argv[2:])
+while not os.path.exists(sys.argv[1]):
+    time.sleep(0.05)
+os.write(fd, b"\x03")
+try:
+    while os.read(fd, 4096):
+        pass
+except OSError:
+    pass
+sys.exit(os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]) == 0)' "$TMP/cloning" bash "$ROOT/install.sh" --managed --channel 0.6
+[[ "$rc" == 0 && ! -L "$M/current" ]] || die 'Ctrl-C did not end the run'
 
 printf '==> a stalled repository fails a run within seconds, which leaves the lock free\n'
 home stall

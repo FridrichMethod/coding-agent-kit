@@ -28,8 +28,8 @@
 # tree, so a switch never moves a running session. The bootstrap hands
 # over to current/install.sh except for an explicit switch to main or
 # --reinstall, which exports a fresh clone. Every network call ends when
-# it stalls, so no run holds the lock for long. All work starts on the last
-# line, so a truncated download runs nothing.
+# it stalls, so no unattended run holds the lock for long. All work starts on
+# the last line, so a truncated download runs nothing.
 set -eu
 fail() {
     printf 'install.sh: %s\n' "$2" >&2
@@ -199,11 +199,12 @@ need() {
 }
 # kit_git ARGS: git without prompts, automatic gc or the lock; a transfer that
 # stays below 1000 bytes/s for 60 s fails, and so does a call that takes 300 s
-# where timeout(1) exists, so no run holds the lock for long.
+# where timeout(1) exists, so no run holds the lock for long. At a terminal
+# that bound ends git alone, and a run can go on waiting for git's ssh.
 kit_git() {
     set -- git -c gc.auto=0 -c maintenance.auto=false -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=60 "$@"
-    [ -z "$bounded" ] || set -- timeout 300 "$@"
-    GIT_TERMINAL_PROMPT=0 "$@" </dev/null 9>&-
+    # shellcheck disable=SC2086 # nothing, or timeout with its options
+    GIT_TERMINAL_PROMPT=0 $bounded "$@" </dev/null 9>&-
 }
 REPLACE_PY='import os, sys
 try:
@@ -485,7 +486,10 @@ managed_main() {
         GIT_SSH_COMMAND='ssh -o BatchMode=yes -o ConnectTimeout=30 -o ServerAliveInterval=15 -o ServerAliveCountMax=4'
         export GIT_SSH_COMMAND
     fi
-    ! timeout 5 true </dev/null >/dev/null 2>&1 9>&- || bounded=1
+    ! timeout 5 true </dev/null >/dev/null 2>&1 9>&- || bounded='timeout 300'
+    # At a terminal git stays in the foreground process group, so that Ctrl-C
+    # ends it and an ssh command of the user's own can ask there.
+    [ ! -t 2 ] || ! timeout --foreground 5 true </dev/null >/dev/null 2>&1 9>&- || bounded='timeout --foreground 300'
     if [ "$activate" = 1 ]; then
         prefix_state
         activate

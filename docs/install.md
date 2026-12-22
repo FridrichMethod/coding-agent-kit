@@ -136,7 +136,8 @@ The installer links these paths to `current/`, with `DIR` as for a
   minute without an answer (unless `GIT_SSH_COMMAND`, `GIT_SSH` or
   `core.sshCommand` says how to run ssh), and, where `timeout` exists, after
   300 s in all, so a stalled repository fails the run instead of keeping the
-  lock.
+  lock. At a terminal the 300 s end git alone; if its ssh still hangs, press
+  Ctrl-C.
 - The remembered prefix must be an absolute directory; a run refuses
   another one. After taking the lock, a run removes the temporary links a
   killed run left beside its destinations, and it writes the remembered
