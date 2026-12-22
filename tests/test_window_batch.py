@@ -75,8 +75,8 @@ class WindowBatch(unittest.TestCase):
             start.assert_called_once()
             self.assertEqual(start.call_args.args[0], [self.launcher, "--windows", "--now", "a"])
             self.assertEqual(start.call_args.kwargs["stdin"], subprocess.DEVNULL)
-            for stream in ("stdout", "stderr"):
-                self.assertEqual(start.call_args.kwargs.get(stream), subprocess.DEVNULL if mode == "--event" else None)
+            self.assertEqual(start.call_args.kwargs.get("stdout"), subprocess.DEVNULL if mode == "--event" else None)
+            self.assertIsNone(start.call_args.kwargs.get("stderr"), "the journal needs the reason of a failed start")
             for name in ("e", "f"):
                 self.assertIn(f": {name}:", self.errors.getvalue())
 

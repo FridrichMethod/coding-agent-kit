@@ -27,7 +27,6 @@ def _start(launcher, names, *, quiet):
             for child in children.values():
                 child.terminate()
 
-    output = subprocess.DEVNULL if quiet else None
     with ExitStack() as stack:
         for sig in (signal.SIGHUP, signal.SIGINT, signal.SIGTERM, signal.SIGQUIT):
             previous = signal.signal(sig, cancel)
@@ -37,7 +36,7 @@ def _start(launcher, names, *, quiet):
                 break
             try:
                 child = subprocess.Popen([launcher, "--windows", "--now", name], stdin=subprocess.DEVNULL,
-                                         stdout=output, stderr=output)
+                                         stdout=subprocess.DEVNULL if quiet else None)
             except OSError:
                 continue
             # Exiting the stack reaps every child before restoring the previous handlers.

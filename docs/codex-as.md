@@ -226,8 +226,9 @@ yours, under the same [group rule](configuration.md#file-permissions) as
 the configuration file's.
 At user manager startup the watch requests a fresh check. Check `--status`
 after the initial check finishes. Use
-`journalctl --user -u coding-agent-kit-codex-windows.service` for failures.
-Rerun `--enable` to request another decision.
+`journalctl --user -u coding-agent-kit-codex-windows.service` for failures,
+with the reason of each failed start. Rerun `--enable` to request another
+decision.
 
 The manager holds a single absolute `OnCalendar` date with `AccuracySec=1s`
 in `$XDG_RUNTIME_DIR/systemd/user/coding-agent-kit-codex-alarm.timer.d/next.conf`.
