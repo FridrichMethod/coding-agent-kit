@@ -416,8 +416,9 @@ takeover fixture, and 0.155.1 also fails the refresh writeback test and lacks
   login, `OPENAI_ORGANIZATION`, `OPENAI_PROJECT`, the token and login URL
   overrides and the workload identity variables); a `CODEX_HOME` other than `<codex_home>` or
   an initialized account home in `<codex_home>/accounts`; a `CODEX_SQLITE_HOME` or project `sqlite_home` other
-  than the shared one; relative path fields in shared configuration; and an
-  administrator `cli_auth_credentials_store` other than `file`. Variables no
+  than the shared one; path fields in shared configuration that are not
+  absolute, `~/` included; and an administrator
+  `cli_auth_credentials_store` other than `file`. Variables no
   supported release reads as Codex's own login, such as `OPENAI_ORG_ID`, pass,
   and so does `OPENAI_BASE_URL`, which only routes the user's own API key for
   programs Codex runs.
