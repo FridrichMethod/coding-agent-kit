@@ -57,9 +57,10 @@ of its own, and takes every path from its caller:
     prune(directory, now) -> None
         Removes the launch state of every launch in DIRECTORY that started
         more than KEEP seconds (30 days) before NOW, judged by the start time
-        in its name, STATE.turns among it; the Codex markers, each Codex
-        account's attested usage (codex-usage-NAME.json) and anything else
-        stay. Best effort.
+        in its name, STATE.turns among it, except of one that still runs:
+        its STATE.launched names this host and its PID runs here. The Codex
+        markers, each Codex account's attested usage (codex-usage-NAME.json)
+        and anything else stay. Best effort.
     unguarded(directory, tool, account, recorded_at) -> bool
         True when an earlier launch of TOOL and ACCOUNT left STATE.launched,
         no STATE.ran.* and a sign of a reply: STATE.seen, or, for a launch
@@ -244,7 +245,8 @@ def forget(state):
 
 def prune(directory, now):
     for parsed, names in _launches(directory).values():
-        if now - int(parsed["started"]) > KEEP:
+        if now - int(parsed["started"]) > KEEP and not (
+                _here(os.path.join(directory, parsed["prefix"] + ".launched")) and _running(int(parsed["pid"]))):
             _remove(directory, names)
 
 

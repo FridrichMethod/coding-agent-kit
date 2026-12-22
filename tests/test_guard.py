@@ -2803,9 +2803,9 @@ class GuardLaunch(Fixture):
 
     def test_prune_removes_launch_state_older_than_30_days(self):
         now = self.started
-        old = self.state_files("claude-as", "personal", 4001, now - 30 * DAY - 1, "launched", "ran.start", "ran.prompt",
+        old = self.state_files("claude-as", "personal", GONE + 1, now - 30 * DAY - 1, "launched", "ran.start", "ran.prompt",
                                "reply", "seen", "blocked", "blocked.0a1b2c3d4e5f.tmp")
-        old_codex = self.state_files("codex-as", "lab-2", 4002, now - 90 * DAY, "launched", "ran.tool")
+        old_codex = self.state_files("codex-as", "lab-2", GONE + 2, now - 90 * DAY, "launched", "ran.tool")
         kept = self.state_files("claude-as", "personal", 4003, now - 30 * DAY, "launched", "ran.start")
         new = self.state_files("codex-as", "lab", 4004, now - DAY, "launched", "ran.prompt", "blocked")
         marker = self.guard_dir / MARKER
@@ -2825,6 +2825,23 @@ class GuardLaunch(Fixture):
         for path in (marker, other, folder):
             self.assertTrue(path.exists(), path)
         guard_launch.prune(self.root / "missing", now)
+
+    def test_prune_keeps_the_state_of_a_launch_that_still_runs(self):
+        native = subprocess.Popen(["sleep", "30"])
+        self.addCleanup(native.wait)
+        self.addCleanup(native.kill)
+        # A session left open for longer than 30 days: without its state codex-as warns after the run that Codex did
+        # not run the hooks. A launch of another host cannot be told to run.
+        begun = self.started - 31 * DAY
+        kept = self.state_files("codex-as", "lab", native.pid, begun, "launched", "ran.prompt", "ran.tool", "turns")
+        self.state_files("codex-as", "lab-2", native.pid, begun, "launched", "ran.tool", host="login-2")
+        guard_launch.prune(self.guard_dir, self.started)
+        self.assertEqual(self.names(), [f"{os.path.basename(kept)}.{suffix}"
+                                        for suffix in ("launched", "ran.prompt", "ran.tool", "turns")])
+        native.kill()
+        native.wait()
+        guard_launch.prune(self.guard_dir, self.started)
+        self.assertEqual(self.names(), [])
 
     def test_an_earlier_launch_whose_hooks_never_ran(self):
         earlier = self.state_files("claude-as", "personal", GONE + 1, self.started - 3600, "launched", "seen")
