@@ -4,6 +4,7 @@ import importlib.util
 import io
 import os
 from pathlib import Path
+import resource
 import shutil
 import subprocess
 import sys
@@ -526,6 +527,19 @@ class Schedule(unittest.TestCase):
         self.assertTrue(self.pending.is_file())
         self.assertEqual({entry: entry.stat().st_ino for entry in self.units.iterdir()}, before)
         self.assertNotIn(True, self.actions)
+
+    def test_a_full_disk_leaves_no_unit_that_a_later_enable_refuses(self):
+        limit = resource.getrlimit(resource.RLIMIT_FSIZE)  # Python ignores SIGXFSZ, so a write fails with EFBIG
+        resource.setrlimit(resource.RLIMIT_FSIZE, (0, limit[1]))
+        try:
+            with self.assertRaises(OSError):
+                self.invoke("--enable")
+        finally:
+            resource.setrlimit(resource.RLIMIT_FSIZE, limit)
+        self.assertEqual(list(self.units.iterdir()), [])
+        self.assertFalse(self.active)
+        self.enable()
+        self.assertEqual({entry.stat().st_mode & 0o777 for entry in self.units.iterdir()}, {0o600})
 
     def test_busy_or_unsafe_timer_cannot_authorize_a_request(self):
         self.enable()

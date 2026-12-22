@@ -265,9 +265,7 @@ def command(home, mode, reconcile, manager=None, clock=time.time):
         events.mkdir(mode=0o700, exist_ok=True)
         check_marker(events)
         for path, text in missing.items():
-            with path.open("x", encoding="ascii") as stream:
-                os.fchmod(stream.fileno(), 0o600)
-                stream.write(text)
+            publish(path, text.encode("ascii"))
         manager("enable", "--now", WATCH)  # enable already reloads the manager
         if was_active:
             signal_event(events)
