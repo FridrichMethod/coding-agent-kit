@@ -109,7 +109,7 @@ def shared_sqlite(guard, root, cwd, profile=None):
             with path.open("rb") as stream:
                 data = guard.tomllib.load(stream)
             if "sqlite_home" in data and Path(data["sqlite_home"]) != result:
-                guard.fail("project configuration conflicts with shared SQLite storage; no launch performed.")
+                guard.fail(f"{path}: project configuration conflicts with shared SQLite storage; no launch performed.")
     return result
 
 

@@ -476,6 +476,25 @@ class HooksOff(Fixture):
                                                               self.base / "project/.codex/config.toml"})
             self.assertFalse(self.off(), "a layer above the top counts")
 
+    @unittest.skipIf(os.geteuid() == 0, "root reads any file")
+    def test_a_project_layer_that_permissions_deny_counts_as_absent(self):
+        """By its directory or by its own mode, as in another user's private .codex. The shared file stays one of
+        the files read, also below HOME, where it is a project layer too."""
+        project = self.write(self.base / "project/.codex/config.toml", "[features]\nhooks = false\n")
+        own = self.write(self.root / "config.toml", "[features]\nhooks = false\n")
+        for path in (project, project.parent):
+            mode = path.stat().st_mode
+            path.chmod(0)
+            self.addCleanup(path.chmod, mode)
+            with self.subTest(path=path.name):
+                self.assertNotIn(project, check.project_layers(self.cwd))
+                self.assertEqual(layout.hooks_off(check, self.root, self.cwd), own)
+            path.chmod(mode)
+            self.assertIn(project, check.project_layers(self.cwd))
+        own.chmod(0)
+        self.addCleanup(own.chmod, 0o600)
+        self.assertRaises(PermissionError, layout.hooks_off, check, self.root, self.home)
+
     def test_project_layers(self):
         """A trusted project's .codex/config.toml turns hooks off too; trust is not read, so any
         project layer counts."""

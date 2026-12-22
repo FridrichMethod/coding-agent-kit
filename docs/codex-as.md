@@ -404,7 +404,11 @@ takeover fixture, and 0.155.1 also fails the refresh writeback test and lacks
   included, `forced_login_method`, `forced_chatgpt_workspace_id` and the
   feature `use_agent_identity` (also through `--enable` and `features
   enable`). Native drops the provider and endpoint keys from project
-  configuration, so they pass there. `-c` cannot set
+  configuration, so they pass there. A refusal because of one of these
+  settings in a file, or of a file that cannot be read, names the file. The
+  `.codex/config.toml` of the launch directory or a directory above it that
+  permissions deny you, as in another user's private `.codex`, counts as
+  absent, because Codex cannot load it either. `-c` cannot set
   `cli_auth_credentials_store`, `sqlite_home` or
   `check_for_update_on_startup`, which the launcher sets itself, and a `-c`
   table or array is refused when it uses TOML 1.1 syntax (such as a trailing

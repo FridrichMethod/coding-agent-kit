@@ -628,12 +628,25 @@ def exclusive(path, raw):
 PROJECT_TOP = Path("/")
 
 
+def denied(path):
+    """Whether permissions keep this user from reading PATH."""
+    try:
+        path.open("rb").close()
+    except PermissionError:
+        return True
+    except OSError:
+        pass  # absent, or refused by whoever reads it
+    return False
+
+
 def project_layers(cwd):
     """The .codex/config.toml of every lexical and resolved parent of CWD (a symlinked -C has both) at or
-    below PROJECT_TOP: each file native Codex may load as a project layer."""
+    below PROJECT_TOP: each file native Codex may load as a project layer. One that permissions deny this user,
+    as in another user's private .codex, is left out: Codex cannot load it either, and stops itself if it tries."""
     top = PROJECT_TOP
-    return {parent / ".codex/config.toml" for place in (cwd, cwd.resolve()) for parent in (place, *place.parents)
-            if parent == top or top in parent.parents}
+    layers = {parent / ".codex/config.toml" for place in (cwd, cwd.resolve()) for parent in (place, *place.parents)
+              if parent == top or top in parent.parents}
+    return {path for path in layers if not denied(path)}
 
 
 def config_sources(root, cwd, profiles):
@@ -643,18 +656,24 @@ def config_sources(root, cwd, profiles):
             Path("/etc/codex/requirements.toml"), *profiles}
     project = project_layers(cwd)
     for path in sorted(user | project):
-        if not path.exists():
-            continue
-        with path.open("rb") as stream:
-            try:
+        try:
+            if not path.exists():
+                continue
+            with path.open("rb") as stream:
                 cfg = tomllib.load(stream)
-            except tomllib.TOMLDecodeError as error:
-                fail(f"{path}: TOML this Python cannot check ({error}); no launch performed.")
-        settings(cfg, project=path not in user)
+            settings(cfg, project=path not in user)
+            if path.name in {"requirements.toml", "managed_config.toml"} and cfg.get("cli_auth_credentials_store", "file") != "file":
+                fail("administrator credential-store policy conflicts with file authentication; no switch performed.")
+        except tomllib.TOMLDecodeError as error:
+            fail(f"{path}: TOML this Python cannot check ({error}); no launch performed.")
+        except UnicodeDecodeError:
+            fail(f"{path}: not UTF-8; no launch performed.")
+        except OSError as error:
+            fail(f"{path}: {error.strerror}; no launch performed.")
+        except ValueError as error:
+            fail(f"{path}: {error}")
         if cfg.get("check_for_update_on_startup", True) is not True:
             check_updates = False
-        if path.name in {"requirements.toml", "managed_config.toml"} and cfg.get("cli_auth_credentials_store", "file") != "file":
-            fail("administrator credential-store policy conflicts with file authentication; no switch performed.")
     # Codex still loads/enforces its own system, workspace and cloud policies.
     return check_updates
 

@@ -2130,7 +2130,7 @@ class CodexAs(unittest.TestCase):
                             'chatgpt_base_url="https://example.invalid"\n',
                             'openai_base_url="https://example.invalid"\n'):
                 cfg.write_text(content)
-                self.rejected(shell, ["A"])
+                self.assertIn(f"codex-as: {cfg}: ", self.rejected(shell, ["A"]).stderr)
                 self.assertEqual(cfg.read_text(), content)
             cfg.write_text('model="unchanged-model"\n')
             project_cfg = self.cwd / ".codex/config.toml"
@@ -2138,10 +2138,34 @@ class CodexAs(unittest.TestCase):
             # Native drops provider and endpoint keys from project config; other keys still apply.
             project_cfg.write_text('model_provider="project-provider"\nchatgpt_base_url="https://example.invalid"\n')
             self.assertEqual(self.run_as(shell, ["A", "exec", "prompt"]).returncode, 0)
-            for content in ('forced_login_method="api"\n', '[features]\nuse_agent_identity=true\n'):
+            for content in ('forced_login_method="api"\n', '[features]\nuse_agent_identity=true\n',
+                            'sqlite_home="/elsewhere"\n'):
                 project_cfg.write_text(content)
-                self.rejected(shell, ["A"])
+                self.assertIn(f"codex-as: {project_cfg}: ", self.rejected(shell, ["A"]).stderr)
             project_cfg.unlink()
+
+    def test_configuration_that_cannot_be_read_is_named_unless_it_is_a_denied_project_s(self):
+        """Another user's .codex above the launch directory is often private. Codex cannot read it either."""
+        cfg, project = self.codex / "config.toml", self.base / ".codex/config.toml"
+        project.parent.mkdir()
+        for path in (cfg, project):
+            path.write_bytes(b'model = "\xe9"\n')
+            self.assertIn(f"codex-as: {path}: not UTF-8; ", self.rejected(SHELLS[0], ["A"]).stderr)
+            path.write_text('model = "fixture"\n')
+        if os.geteuid() == 0:  # root reads any file
+            return
+        for path in (project.parent, project):
+            mode = stat.S_IMODE(path.stat().st_mode)
+            path.chmod(0)
+            try:
+                with self.subTest(denied=path.name):
+                    result = self.run_as(SHELLS[0], ["A", "exec", "prompt"])
+                    self.assertEqual(result.returncode, 0, result.stderr)
+            finally:
+                path.chmod(mode)
+        cfg.chmod(0)
+        self.assertIn(f"codex-as: {cfg}: Permission denied; ", self.rejected(SHELLS[0], ["A"]).stderr)
+        cfg.chmod(0o600)
 
     def test_executable_parent_state_and_command_bypass(self):
         (self.home / ".aliases").write_text("")
