@@ -761,12 +761,18 @@ test('status line adds up the tokens of a session and its subagents as Codex cou
   ].join(''));
   fs.writeFileSync(path.join(subagents, 'agent-a.jsonl'), reply('msg_5', 1, 500, 0, 40));
   fs.writeFileSync(path.join(subagents, 'workflows', 'wf_1', 'agent-b.jsonl'), reply('msg_6', 2, 700, 10, 60));
+  // A fork that a response started begins with a copy of it; one that the user started has none.
+  const fork = '{"type":"fork-context-ref","agentId":"a","contextLength":2}\n';
+  const prompt = '{"type":"user","message":{"role":"user","content":"x"}}\n';
+  fs.writeFileSync(path.join(subagents, 'agent-c.jsonl'), fork + reply('msg_2', 5, 2000, 90000, 300) + prompt + reply('msg_9', 3, 30, 0, 300));
+  fs.writeFileSync(path.join(subagents, 'agent-d.jsonl'), fork + prompt + reply('msg_10', 4, 40, 0, 400));
   // Not transcripts: metadata, a link, and a file deeper than a workflow's agents.
   fs.writeFileSync(path.join(subagents, 'agent-a.meta.json'), reply('msg_7', 9, 9, 9, 9));
   fs.symlinkSync(path.join(subagents, 'agent-a.jsonl'), path.join(subagents, 'agent-link.jsonl'));
   fs.mkdirSync(path.join(subagents, 'a', 'b', 'c'), { recursive: true });
   fs.writeFileSync(path.join(subagents, 'a', 'b', 'c', 'agent-deep.jsonl'), reply('msg_8', 9, 9, 9, 9));
-  const total = (10 + 1000 + 200) + (5 + 2000 + 300) + (1 + 500 + 40) + (2 + 700 + 60);
+  const total = (10 + 1000 + 200) + (5 + 2000 + 300) + (1 + 500 + 40) + (2 + 700 + 60)
+    + (3 + 30 + 300) + (4 + 40 + 400);
   assert.deepEqual(count(), { total, partial: false });
   assert.equal(fs.statSync(folder).mode & 0o777, 0o700);
   const names = fs.readdirSync(folder);
@@ -775,7 +781,7 @@ test('status line adds up the tokens of a session and its subagents as Codex cou
   assert.equal(fs.statSync(path.join(folder, names[0])).mode & 0o777, 0o600);
   assert.ok(!fs.readFileSync(path.join(folder, names[0]), 'utf8').includes('what is the usage'));
   assert.deepEqual(count(), { total, partial: false });
-  assert.equal(formatStatus({}, '', false, count()), 'Claude | ctx ? | 4.82K used | ~$?');
+  assert.equal(formatStatus({}, '', false, count()), 'Claude | ctx ? | 5.59K used | ~$?');
 });
 
 test('status line token totals follow a growing, rewritten or replaced transcript', posixOnly, (t) => {
@@ -809,6 +815,13 @@ test('status line token totals follow a growing, rewritten or replaced transcrip
   assert.equal(count().total, 156);
   fs.rmSync(path.join(subagents, 'agent-z.jsonl'));
   assert.equal(count().total, 156);
+  // A fork's copy of the response that started it does not count in a later run than its first line either.
+  const fork = path.join(subagents, 'agent-fork.jsonl');
+  for (const [line, total] of [['{"type":"fork-context-ref","agentId":"a"}\n', 156], [reply('msg_9', 3, 30, 5, 3), 156],
+    [reply('msg_f', 1, 20, 5, 2), 179]]) {
+    fs.appendFileSync(fork, line);
+    assert.equal(count().total, total);
+  }
 });
 
 test('status line keeps counting when one transcript cannot be read or there are too many', posixOnly, (t) => {

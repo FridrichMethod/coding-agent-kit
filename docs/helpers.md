@@ -39,7 +39,9 @@ The `used` segment counts as Codex's `used-tokens` does: input not read from
 the prompt cache (`input_tokens` plus `cache_creation_input_tokens`) and
 output, summed over every response in the session's transcript
 (`transcript_path`) and its subagents' transcripts under
-`SESSION/subagents/`, workflow agents included; cache reads never count.
+`SESSION/subagents/`, workflow agents included; cache reads never count. A
+fork's transcript can begin with a copy of the response that started it,
+which counts once.
 
 Claude Code reports no such total, and reading a long session's transcripts
 in full can take over a second, so the helper keeps how far it has read each

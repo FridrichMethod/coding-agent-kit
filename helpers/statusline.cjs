@@ -247,6 +247,9 @@ function replacePrivate(file, contents) {
 // since, at most READ_BUDGET bytes in all, and marks a total that has not caught
 // up yet. Claude Code writes one response as adjacent lines that repeat its
 // usage, so a line with the message id of the line before replaces that usage.
+// The transcript of a fork that a response started repeats that response right
+// after its first line, FORK; the transcript it started in has it already.
+const FORK = '{"type":"fork-context-ref"';
 const READ_BUDGET = 16 * 1024 * 1024;
 const SUBAGENT_DEPTH = 3; // subagents/*.jsonl down to subagents/*/*/*.jsonl
 const SUBAGENT_FILES = 1000;
@@ -345,10 +348,14 @@ function advance(record, file, info, limit, budget) {
       const from = start.skip ? chunk.indexOf(10) + 1 : 0;
       for (const line of chunk.toString('utf8', from, end).split('\n')) {
         const found = responseUsage(line);
-        if (!found) continue;
+        if (!found) {
+          if (line.startsWith(FORK)) id = FORK;
+          else if (id === FORK) id = '';
+          continue;
+        }
         const [lineId, tokens] = found;
         const base = lineId && lineId === id ? sum.map((n, i) => n - last[i]) : sum;
-        sum = base.map((n, i) => n + tokens[i]);
+        if (id !== FORK) sum = base.map((n, i) => n + tokens[i]);
         [id, last] = [lineId, tokens];
       }
       next = { ...start, offset: start.offset + end + 1, skip: false, id, last, sum };
