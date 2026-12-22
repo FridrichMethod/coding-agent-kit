@@ -57,7 +57,7 @@ PREFIX = "CLAUDE_CODE_SHELL_PREFIX"  # refused by a guarded launch
 WRAPS = ("the command Claude Code runs the usage reserve guard's hooks and status line through, which can hide this "
          "launch from the guard or turn its blocks into allows")
 LAUNCH_LINE = "; hooks refuse new prompts and tool calls at a reserve.\n"
-# A settings file ({}) that cannot be read or parsed, which the authentication audit refuses for every launch.
+# A settings file ({}) that is no JSON text, which the authentication audit refuses for every launch.
 UNREADABLE = "claude-as: {}: unreadable or malformed settings; no unsafe repair performed.\n"
 WITHOUT = ("; to launch without usage reserves, run claude-as --reserve-5h off --reserve-weekly off {account} "
            "with the same arguments.\n")
@@ -435,14 +435,15 @@ class EveryLaunch(Fixture):
                 denied.chmod(0)
                 for cwd in (self.cwd, project):
                     with self.subTest(denied=denied, cwd=cwd):
-                        self.assertEqual(self.run_launcher(args, cwd=cwd), (1, "", UNREADABLE.format(path)))
+                        self.assertEqual(self.run_launcher(args, cwd=cwd),
+                                         (1, "", f"claude-as: {path}: {os.strerror(errno.EACCES)}; no unsafe repair performed.\n"))
                 denied.chmod(mode)
             path.unlink()
         managed = write(self.base / "managed-settings.json", "{}", 0)
         kit = type("Kit", (), {"home": self.home, "expand": staticmethod(Path)})()
         with unittest.mock.patch.multiple(launch, MANAGED_FILES=(managed,), MANAGED_DIRECTORIES=()), \
                 unittest.mock.patch.dict(os.environ, {"PATH": ""}, clear=True), \
-                self.assertRaisesRegex(ValueError, f"^{re.escape(str(managed))}: unreadable or malformed settings; "):
+                self.assertRaisesRegex(PermissionError, re.escape(str(managed))):
             launch.preflight([], kit, enrollment=False)
         self.assertEqual(self.records(), [])
 
@@ -475,6 +476,12 @@ class EveryLaunch(Fixture):
             with self.subTest(value=value[:10]):
                 self.assertEqual(self.run_launcher(["work", "--settings", value], tty=False),
                                  (1, "", f"claude-as: {os.strerror(errno.ENAMETOOLONG)}; no unsafe repair performed.\n"))
+        if os.geteuid() != 0:  # nor is one that leads below a directory that permissions deny
+            denied = self.cwd / '["'
+            denied.mkdir(mode=0)
+            self.addCleanup(denied.chmod, 0o700)
+            self.assertEqual(self.run_launcher(["work", "--settings", f'["/{secret}"]'], tty=False),
+                             (1, "", f"claude-as: {os.strerror(errno.EACCES)}; no unsafe repair performed.\n"))
 
     def test_settings_paths_without_a_file_count_as_absent(self):
         loop, dangling = self.base / "loop.json", self.base / "dangling.json"
@@ -1265,7 +1272,8 @@ class CachedServerSettings(Fixture):
             for flags in (["--reserve-5h", "10"], []):
                 with self.subTest(flags=flags):
                     code, out, err = self.run_launcher([*flags, "work"])
-                    self.assertEqual((code, out, err), (1, "", malformed))
+                    self.assertEqual((code, out, err), (1, "", f"claude-as: {self.remote}: {os.strerror(errno.EACCES)}; "
+                                                               "no unsafe repair performed.\n"))
             self.assertEqual(self.records(), [])
 
     def test_an_authentication_key_in_the_cache_is_refused_by_the_audit_for_every_launch(self):

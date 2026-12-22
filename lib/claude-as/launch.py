@@ -317,15 +317,12 @@ def config_check(path, enrollment=False, project=False):
         # No exists() first: since Python 3.14 it answers False below a directory that permissions deny.
         with path.open("rb") as stream:
             cfg = json.load(stream)
-    except (PermissionError, IsADirectoryError, ValueError, RecursionError) as error:
-        # Not every OSError: a --settings value that is too long for a path may be JSON, which is never printed.
-        if project and isinstance(error, PermissionError):
-            return None
+    except (IsADirectoryError, ValueError, RecursionError):
         fail(f"{path}: unreadable or malformed settings; no unsafe repair performed.")
     except OSError as error:
-        if error.errno in (errno.ENOENT, errno.ENOTDIR, errno.ELOOP):
+        if error.errno in (errno.ENOENT, errno.ENOTDIR, errno.ELOOP) or project and isinstance(error, PermissionError):
             return None
-        raise
+        raise  # PATH may be a --settings value that is JSON: __main__ decides whether to print it
     inspect_config(cfg, f"{path}: ")
     if enrollment and cfg:
         fail("automatic enrollment cannot preserve managed policy from " + str(path) + "; use your organization's native login procedure.")
