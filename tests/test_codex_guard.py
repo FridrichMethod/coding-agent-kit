@@ -1772,7 +1772,7 @@ class GuardedLaunch(unittest.TestCase):
         self.assertNotIn("Traceback", result.stderr)
         self.assertNotIn("fabricated-sensitive", result.stdout + result.stderr)
         self.assertEqual(self.launches(), [])
-        self.assertEqual(list(self.base.glob("codex-as-request-*")), [])
+        self.assertEqual(list(self.guard_dir.glob("codex-as-request-*")), [])
         if result.returncode < 0 and not result.stdout:
             return result, []
         return result, json.loads(result.stdout)
@@ -1787,6 +1787,7 @@ class GuardedLaunch(unittest.TestCase):
         record = self.recorded()
         directory = Path(record["args"][record["args"].index("-C") + 1])
         self.assertFalse(directory.exists())
+        self.assertEqual(directory.parent, self.guard_dir)  # never below the shared /tmp
         self.assertEqual((record["mode"], record["files"], record["stdin"]), (0o700, [], ""))
         self.assertEqual(record["args"], [*self.guarded(False), "exec", "-C", str(directory), "--skip-git-repo-check",
                                           "--sandbox", "read-only", "-c", 'model_reasoning_effort="low"',

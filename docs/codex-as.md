@@ -110,11 +110,11 @@ the attempt recorded. Avoid changing the login during the command. The
 native CLI opens its credentials separately, and the kit can only verify
 that its prompt hook ran after the native command returns.
 
-One attempt runs a fresh `codex exec` with a private empty working directory,
-a read-only sandbox, low reasoning effort, closed stdin and a fixed prompt
-asking for just `OK` without tools. It keeps the normal guard hooks and
-session recording. Native startup hooks, configuration and retries still
-apply. The kit submits one prompt. Codex controls how many HTTP requests
+One attempt runs a fresh `codex exec` with a private empty working directory
+in `guard/`, a read-only sandbox, low reasoning effort, closed stdin and a
+fixed prompt asking for just `OK` without tools. It keeps the normal guard
+hooks and session recording. Native startup hooks, configuration and retries
+still apply. The kit submits one prompt. Codex controls how many HTTP requests
 and tokens it uses. The version check has a 10-second timeout and the model
 command has a 120-second timeout. A cancellation during the version check
 stops the run even if a wrapper reports a successful version afterward.

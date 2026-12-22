@@ -947,8 +947,10 @@ def start_request(config, account, attempt):
     """One guarded exec. Only the attempt can claim the login or confirm the window from its own reply."""
     if attempt is None:
         guard.fail("a usage window start requires an attempt.")
+    # Below the shared /tmp another user could add a .codex or an AGENTS.md of a parent to the request.
+    private = metadata.directory(config, create=True, name="guard")
     # A late signal is re-raised only after the temporary project has been removed.
-    with Supervision(), tempfile.TemporaryDirectory(prefix="codex-as-request-") as directory:
+    with Supervision(), tempfile.TemporaryDirectory(prefix="codex-as-request-", dir=private) as directory:
         args = [account, "exec", "-C", directory, "--skip-git-repo-check", "--sandbox", "read-only",
                 "-c", 'model_reasoning_effort="low"', "Reply only with OK. Do not use tools."]
         return launch_account(config, args, reserve.Overrides(), attempt)
