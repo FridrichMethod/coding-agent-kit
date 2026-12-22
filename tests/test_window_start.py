@@ -344,6 +344,14 @@ class WindowStart(unittest.TestCase):
         self.path.write_bytes(old)
         self.check(env=future)
 
+    def test_a_codex_that_cannot_run_is_refused_before_an_attempt(self):
+        self.kit.trusted()
+        self.reading(slot(10080, self.now - 60))
+        (self.kit.base / "fake bin/codex").write_text("#!/bin/sh\nexit 127\n")  # as env without node
+        result = self.check(code=1)
+        self.assertEqual(result.stderr, "codex-as: codex --version failed with status 127; no launch performed.\n")
+        self.assertEqual(list(self.kit.guard_dir.glob("codex-window-*.json")), [])
+
     def test_zero_exit_without_the_requested_window_is_an_unconfirmed_attempt(self):
         self.kit.trusted()
         self.reading(slot(10080, self.now - 60))

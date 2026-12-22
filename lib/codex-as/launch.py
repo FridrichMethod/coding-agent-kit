@@ -224,12 +224,13 @@ def check_version(codex, *, unattended):
                 return -signum, None
             if not child.returncode:
                 guard.codex_version(output.decode())
-            return child.returncode, None
+                return 0, None
         except subprocess.TimeoutExpired:
             signal_group(child, signal.SIGKILL)
             guard.fail("Codex version check timed out; no launch performed.")
         except ValueError:
             guard.fail("cannot verify Codex version %d.%d.%d or newer; no launch performed." % guard.MINIMUM_VERSION)
+    guard.fail(f"codex --version failed with status {child.returncode}; no launch performed.")
 
 
 def run_native(command, env, fd=None, *, timeout=None, cwd=None):
