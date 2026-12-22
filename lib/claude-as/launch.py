@@ -8,6 +8,7 @@ if sys.version_info < (3, 11):
 
 import codecs
 from dataclasses import dataclass, field
+import errno
 import hashlib
 import importlib.util
 import json
@@ -309,26 +310,36 @@ class Terminal:
         os.close(self.fd)
 
 
-def config_check(path, enrollment=False):
-    """The settings at PATH, checked; None when there is no file."""
-    if not path.exists():
-        return None
-    with path.open("rb") as stream:
-        cfg = json.load(stream)
-    inspect_config(cfg)
+def config_check(path, enrollment=False, project=False):
+    """The settings at PATH, checked; None when there is no file, or when it is a PROJECT's and permissions keep it
+    from this user, as in another user's private .claude: Claude Code cannot read it either and runs without it."""
+    try:
+        # No exists() first: since Python 3.14 it answers False below a directory that permissions deny.
+        with path.open("rb") as stream:
+            cfg = json.load(stream)
+    except (PermissionError, IsADirectoryError, ValueError, RecursionError) as error:
+        # Not every OSError: a --settings value that is too long for a path may be JSON, which is never printed.
+        if project and isinstance(error, PermissionError):
+            return None
+        fail(f"{path}: unreadable or malformed settings; no unsafe repair performed.")
+    except OSError as error:
+        if error.errno in (errno.ENOENT, errno.ENOTDIR, errno.ELOOP):
+            return None
+        raise
+    inspect_config(cfg, f"{path}: ")
     if enrollment and cfg:
         fail("automatic enrollment cannot preserve managed policy from " + str(path) + "; use your organization's native login procedure.")
     return cfg
 
 
-def inspect_config(cfg):
+def inspect_config(cfg, source=""):
     if not isinstance(cfg, dict):
-        fail("unrecognized settings structure; no auth source changes performed.")
+        fail(source + "unrecognized settings structure; no auth source changes performed.")
     if PINS.intersection(cfg):
-        fail("settings contain authentication helper/login/provider restrictions; no policy bypass performed.")
+        fail(source + "settings contain authentication helper/login/provider restrictions; no policy bypass performed.")
     env = cfg.get("env", {})
     if not isinstance(env, dict) or any(key in env for key in CONFLICTS):
-        fail("settings.env conflicts with account authentication (values hidden).")
+        fail(source + "settings.env conflicts with account authentication (values hidden).")
 
 
 def managed(path):
@@ -481,8 +492,9 @@ def preflight(args, kit, enrollment, guarded=False):
     for folder in MANAGED_DIRECTORIES if guarded else MANAGED_DIRECTORIES[:1]:
         if folder.exists():
             sources += sorted(folder.glob("*.json"))
-    for path in set(sources):
-        cfg = config_check(path, enrollment=enrollment and managed(path))
+    for path in sorted(set(sources)):
+        cfg = config_check(path, enrollment=enrollment and managed(path),
+                           project=path.parent != config and not managed(path))
         if cfg is not None:
             form.sources[path] = cfg
     if guarded:

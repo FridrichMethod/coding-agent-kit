@@ -29,6 +29,7 @@ from pathlib import Path
 import plistlib
 import pty
 import pwd
+import re
 import resource
 import select
 import shlex
@@ -56,6 +57,8 @@ PREFIX = "CLAUDE_CODE_SHELL_PREFIX"  # refused by a guarded launch
 WRAPS = ("the command Claude Code runs the usage reserve guard's hooks and status line through, which can hide this "
          "launch from the guard or turn its blocks into allows")
 LAUNCH_LINE = "; hooks refuse new prompts and tool calls at a reserve.\n"
+# A settings file ({}) that cannot be read or parsed, which the authentication audit refuses for every launch.
+UNREADABLE = "claude-as: {}: unreadable or malformed settings; no unsafe repair performed.\n"
 WITHOUT = ("; to launch without usage reserves, run claude-as --reserve-5h off --reserve-weekly off {account} "
            "with the same arguments.\n")
 EARLIER = ("claude-as: work: an earlier launch ran without its usage reserve guard: "
@@ -353,6 +356,91 @@ class EveryLaunch(Fixture):
         entries = [secrets / name for name in (".auth-gone", "claude-gone", "claude-work")]
         with unittest.mock.patch.object(Path, "iterdir", return_value=iter(entries)):
             self.assertEqual(launch.accounts(secrets, None), ["work"])
+
+    @unittest.skipIf(os.geteuid() == 0, "root reads every file")
+    def test_project_settings_that_permissions_deny_count_as_absent(self):
+        """Work below another user's directory, whose private .claude or settings file Claude Code cannot read either:
+        in the launch directory, above it, and in a linked worktree's main repository (read with a reserve only)."""
+        main, tree = self.base / "main repo", self.cwd / "linked tree"
+        admin = main / ".git/worktrees/linked"
+        write(admin / "commondir", "../..\n")
+        write(admin / "gitdir", f"{tree}/.git\n")
+        write(tree / ".git", f"gitdir: {admin}\n")
+        for folder, name in ((tree, "settings.json"), (self.cwd, "settings.local.json"), (main, "settings.local.json")):
+            settings = write(folder / ".claude" / name, "{")
+            self.addCleanup(settings.parent.chmod, 0o700)
+            for denied, mode in ((settings.parent, 0o700), (settings, 0o600)):
+                denied.chmod(0)
+                for flags in (["--reserve-5h", "10"], []):
+                    with self.subTest(denied=denied, flags=flags):
+                        code, _, err = self.run_launcher([*flags, "work"], cwd=tree)
+                        self.assertEqual(code, 0, err)
+                denied.chmod(mode)
+            # The same file is refused once it can be read.
+            code, _, err = self.run_launcher(["--reserve-5h", "10", "work"], cwd=tree)
+            self.assertEqual((code, err), (1, UNREADABLE.format(settings)))
+            settings.unlink()
+
+    @unittest.skipIf(os.geteuid() == 0, "root reads every file")
+    def test_other_settings_that_permissions_deny_are_refused(self):
+        """The user settings, also where they lie above the launch directory, and a --settings file, denied by their own
+        mode or by their directory's, and a managed file."""
+        project = self.home / "project"
+        project.mkdir()
+        own, given = self.home / ".claude/settings.json", self.base / "private/given.json"
+        for path, args in ((own, ["work"]), (given, ["work", "--settings", str(given)])):
+            write(path, "{}")
+            self.addCleanup(path.parent.chmod, 0o700)
+            for denied, mode in ((path, 0o600), (path.parent, 0o700)):
+                denied.chmod(0)
+                for cwd in (self.cwd, project):
+                    with self.subTest(denied=denied, cwd=cwd):
+                        self.assertEqual(self.run_launcher(args, cwd=cwd), (1, "", UNREADABLE.format(path)))
+                denied.chmod(mode)
+            path.unlink()
+        managed = write(self.base / "managed-settings.json", "{}", 0)
+        kit = type("Kit", (), {"home": self.home, "expand": staticmethod(Path)})()
+        with unittest.mock.patch.multiple(launch, MANAGED_FILES=(managed,), MANAGED_DIRECTORIES=()), \
+                unittest.mock.patch.dict(os.environ, {"PATH": ""}, clear=True), \
+                self.assertRaisesRegex(ValueError, f"^{re.escape(str(managed))}: unreadable or malformed settings; "):
+            launch.preflight([], kit, enrollment=False)
+        self.assertEqual(self.records(), [])
+
+    def test_a_refused_settings_file_is_named_and_no_value_shown(self):
+        own, above = self.home / ".claude/settings.json", self.base / ".claude/settings.local.json"
+        given = self.base / "given.json"
+        secret = "fabricated-settings-secret"
+        for path, args in ((own, ["work"]), (above, ["work"]), (given, ["work", "--settings", str(given)])):
+            with self.subTest(path=path):
+                write(path, '{"a": "' + secret)
+                self.assertEqual(self.run_launcher(args, tty=False), (1, "", UNREADABLE.format(path)))
+                path.unlink()
+        self.assertEqual(self.records(), [])
+        for text, reason in (("", UNREADABLE), ("[" * 100000, UNREADABLE),
+                             (json.dumps([secret]), "claude-as: {}: unrecognized settings structure; no auth source changes "
+                                                    "performed.\n"),
+                             (json.dumps({"apiKeyHelper": secret}),
+                              "claude-as: {}: settings contain authentication helper/login/provider restrictions; no policy "
+                              "bypass performed.\n"),
+                             (json.dumps({"env": {"ANTHROPIC_API_KEY": secret}}),
+                              "claude-as: {}: settings.env conflicts with account authentication (values hidden).\n")):
+            with self.subTest(text=text[:20]):
+                write(given, text)
+                with self.assertRaises(ValueError) as caught:
+                    launch.config_check(given)
+                self.assertEqual(f"claude-as: {caught.exception}\n", reason.format(given))
+        # A --settings value that is JSON but no object, and too long for a path, is no file name to print.
+        code, out, err = self.run_launcher(["work", "--settings", json.dumps([secret * 200])], tty=False)
+        self.assertEqual(code, 1)
+        self.assertNotIn(secret, out + err)
+
+    def test_settings_paths_without_a_file_count_as_absent(self):
+        loop, dangling = self.base / "loop.json", self.base / "dangling.json"
+        loop.symlink_to(loop.name)
+        dangling.symlink_to("missing.json")
+        for path in (self.base / "missing.json", dangling, loop, write(self.base / "file", "{}") / "settings.json"):
+            with self.subTest(path=path):
+                self.assertIsNone(launch.config_check(path))
 
 
 class Guarded(Fixture):
@@ -1028,8 +1116,6 @@ NO_HOOKS = "Claude Code would not run the usage reserve guard's hooks: the reser
 REPLACED = ("Claude Code would run that status line in place of the usage reserve guard's: the guard would see no usage "
             "and block the session as blind two minutes after its first reply")
 ORG_LINE = {"type": "command", "command": "org status"}
-# Malformed: no file Claude Code can read, so the authentication audit refuses it for every launch.
-MALFORMED = "claude-as: missing, unreadable or malformed token/settings; no unsafe repair performed.\n"
 
 
 class CachedServerSettings(Fixture):
@@ -1120,8 +1206,10 @@ class CachedServerSettings(Fixture):
     def test_a_malformed_cache_is_refused_by_the_audit_as_before(self):
         """A cache the authentication audit cannot read refuses every launch, with a reserve or without, before any
         warning; the audit is unchanged."""
-        for text, message in (("{", MALFORMED), ("", MALFORMED),
-                              ("[]", "claude-as: unrecognized settings structure; no auth source changes performed.\n")):
+        malformed = UNREADABLE.format(self.remote)
+        for text, message in (("{", malformed), ("", malformed),
+                              ("[]", f"claude-as: {self.remote}: unrecognized settings structure; no auth source changes "
+                                     "performed.\n")):
             for flags in (["--reserve-5h", "10"], []):
                 with self.subTest(text=text, flags=flags):
                     self.remote.unlink(missing_ok=True)
@@ -1135,7 +1223,7 @@ class CachedServerSettings(Fixture):
             for flags in (["--reserve-5h", "10"], []):
                 with self.subTest(flags=flags):
                     code, out, err = self.run_launcher([*flags, "work"])
-                    self.assertEqual((code, out, err), (1, "", MALFORMED))
+                    self.assertEqual((code, out, err), (1, "", malformed))
             self.assertEqual(self.records(), [])
 
     def test_an_authentication_key_in_the_cache_is_refused_by_the_audit_for_every_launch(self):
@@ -1143,9 +1231,9 @@ class CachedServerSettings(Fixture):
         refuses a settings file, for every launch: an authentication helper or login restriction, as an organization's
         server-managed settings set them, or an env that sets an authentication or provider variable, or is no
         object; with a reserve before any warning."""
-        pinned = ("claude-as: settings contain authentication helper/login/provider restrictions; no policy bypass "
-                  "performed.\n")
-        conflict = "claude-as: settings.env conflicts with account authentication (values hidden).\n"
+        pinned = (f"claude-as: {self.remote}: settings contain authentication helper/login/provider restrictions; no "
+                  "policy bypass performed.\n")
+        conflict = f"claude-as: {self.remote}: settings.env conflicts with account authentication (values hidden).\n"
         for data, message in (({"forceLoginOrgUUID": "00000000-0000-0000-0000-000000000000"}, pinned),
                               ({"forceLoginMethod": "claudeai", "disableAllHooks": True}, pinned),
                               ({"apiKeyHelper": "/usr/local/bin/key"}, pinned), ({"allowedProviders": []}, pinned),
