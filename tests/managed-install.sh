@@ -559,8 +559,14 @@ logged 'v0.6.6 --update'
 expect main-foreign-script 1 '' "install.sh: refusing a symlink at $M/releases/$tip/install.sh."
 rm "$M/releases/$tip/install.sh"
 rmdir "$M/releases/$tip"
+# A fetch that broke off can leave the commit without its trees: the next run
+# fetches again, and the clone's own main then holds what it got.
+fixture_git -C "$SOURCE" cat-file commit HEAD |
+    fixture_git --git-dir="$M/repo.git" hash-object -t commit -w --stdin >/dev/null
 run main-update env -u CODING_AGENT_KIT_REPO_URL "$M/current/install.sh" --update
 expect main-update 0 "coding-agent-kit: switched from $first to $tip (channel main)."
+[[ "main-$(fixture_git --git-dir="$M/repo.git" rev-parse refs/heads/main)" == "$tip" ]] ||
+    die 'the managed clone lost what it fetched'
 same "$M/current/docs/marker" second
 same "$M/releases/$first/docs/marker" first
 second=$tip

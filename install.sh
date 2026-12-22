@@ -564,8 +564,10 @@ export_release() {
         # Archive the advertised commit even if main moves during the run.
         # A branch or tag cached under the same name may point elsewhere.
         ref=${1#main-}
-        kit_git --git-dir="$repo" rev-parse --quiet --verify "$ref^{commit}" >/dev/null ||
-            kit_git --git-dir="$repo" fetch --quiet --no-tags -- "$url" refs/heads/main ||
+        # The clone's own main moves only once a fetch is complete, unlike a
+        # commit that a broken-off one left, and the next fetch builds on it.
+        [ "$(kit_git --git-dir="$repo" rev-parse --quiet --verify refs/heads/main)" = "$ref" ] ||
+            kit_git --git-dir="$repo" fetch --quiet --no-tags -- "$url" +refs/heads/main:refs/heads/main ||
             fail 1 "cannot fetch main from $url."
     else
         ref=refs/tags/$1
