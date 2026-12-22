@@ -1719,6 +1719,21 @@ class CodexAs(unittest.TestCase):
                     result = self.run_as(shell, ["B", "exec", "prompt"])
                     self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_a_browser_login_that_stored_an_api_key_is_a_chatgpt_login(self):
+        """A native browser login keeps the API key it could obtain beside its tokens. Codex goes by auth_mode, so the
+        key counts only beside an exact auth_mode chatgpt."""
+        path = self.secret / "codex-A.json"
+        original = json.loads(path.read_bytes())
+        for mode in (None, "apikey", "chatgptAuthTokens"):
+            with self.subTest(mode=mode):
+                self.write_credential("A", original | {"auth_mode": mode, "OPENAI_API_KEY": "fixture-key"})
+                self.rejected(SHELLS[0], ["A"])
+        self.write_credential("A", original | {"OPENAI_API_KEY": "fixture-key"})
+        saved = path.read_bytes()
+        result = self.run_as(SHELLS[0], ["A", "exec", "prompt"])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(path.read_bytes(), saved)
+
     def test_invalid_inputs_and_conflicts(self):
         for shell in SHELLS:
             for index, args in enumerate(([], [""], ["../A"], ["A/B"], ["A B"], ["A.1"], ["中文"], ["missing"],

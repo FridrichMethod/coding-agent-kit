@@ -517,8 +517,9 @@ def credential(path):
     chatgpt = (
         isinstance(tokens, dict)
         and all(nonempty(tokens.get(k)) for k in ("id_token", "access_token", "refresh_token", "account_id"))
-        and data.get("auth_mode") in (None, "chatgpt")
-        and key is None
+        # A native browser login may store an API key beside its tokens; auth_mode chatgpt never uses that key.
+        and (key is None and data.get("auth_mode") in (None, "chatgpt")
+             or nonempty(key) and data.get("auth_mode") == "chatgpt")
     )
     apikey = nonempty(key) and tokens is None and data.get("auth_mode") in (None, "apikey")
     if not (chatgpt or apikey):
