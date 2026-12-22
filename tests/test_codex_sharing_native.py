@@ -30,8 +30,6 @@ from types import SimpleNamespace
 
 
 HELPERS = Path(__file__).resolve().parents[1] / "lib/codex-as"
-# The fixture config's offline model provider; native history filters by it.
-PROVIDER = "offline_fixture"
 
 
 def load_helper(name):
@@ -146,7 +144,7 @@ class NativeSharingTests(unittest.TestCase):
                      "CODEX_HOME": version_home},
             ).strip()
         try:
-            load_helper("check").codex_version(version)
+            cls.version = load_helper("check").codex_version(version)
         except ValueError as error:
             raise unittest.SkipTest(str(error)) from None
 
@@ -362,22 +360,33 @@ class NativeSharingTests(unittest.TestCase):
         self.assertEqual(len(warnings), 2, warnings)
         # resume --last: the root daemon names the session an account backend opens natively.
         params = {'limit': 1, 'sortKey': 'updated_at', 'sourceKinds': ['cli', 'vscode'], 'archived': False,
-                  'modelProviders': [PROVIDER], 'cwd': str(self.workspace), 'useStateDbOnly': True}
+                  'modelProviders': [], 'cwd': str(self.workspace), 'useStateDbOnly': True}
         newest = second.request('thread/list', params)['data']
         path = newest[0].get('path') if newest else None
         expected = newest[0]['id'] if path and Path(path).exists() else None
         self.assertIsNotNone(expected)
-        self.assertEqual(handoff.latest(owner, handoff.places(self.workspace), ['cli', 'vscode'], PROVIDER), expected)
-        self.assertIsNone(handoff.latest(owner, handoff.places(self.fixture), ['cli', 'vscode'], PROVIDER))
+        self.assertEqual(handoff.latest(owner, self.workspace, ['cli', 'vscode'], None), expected)
+        self.assertIsNone(handoff.latest(owner, self.fixture, ['cli', 'vscode'], None))
+        # Since 0.168.0 it passes over a session whose first line scopes it to another login.
+        if self.version >= (0, 168, 0):
+            saved_text = Path(path).read_text(encoding='utf-8')
+            head, rest = saved_text.split('\n', 1)
+            head = json.loads(head)
+            head['payload'].update(account_scoped=True, creator_user_id='another', creator_account_id='another')
+            Path(path).write_text(json.dumps(head) + '\n' + rest, encoding='utf-8')
+            newest = second.request('thread/list', {**params, 'currentAccountOnly': True})['data']
+            self.assertNotEqual(newest[0]['id'], expected)
+            self.assertEqual(handoff.latest(owner, self.workspace, ['cli', 'vscode'], ('fixture', 'fixture')), newest[0]['id'])
+            Path(path).write_text(saved_text, encoding='utf-8')
         # Picker: take over the remaining idle top-level session; a loaded
         # spawned agent whose parent moved elsewhere is not a session of its own.
         owner.request('thread/resume', {'threadId': children[0][0]['id']})
         warnings.clear()
         # Native thread/read reports the session's cwd: another directory leaves it held.
-        handoff.release(management, self.root, 'b', self.fixture, provider=PROVIDER)
+        handoff.release(management, self.root, 'b', self.fixture)
         self.assertEqual(warnings, [])
         self.assertTrue(handoff.locked(self.root, other['id']))
-        handoff.release(management, self.root, 'b', self.workspace, provider=PROVIDER)
+        handoff.release(management, self.root, 'b', self.workspace)
         self.assertEqual(len(warnings), 1, warnings)
         self.assertIn(other['id'], warnings[0])
         self.assertNotIn(children[0][0]['id'], warnings[0])

@@ -11,7 +11,6 @@ import re
 import socket
 import stat
 import struct
-import subprocess
 import time
 import uuid
 
@@ -563,88 +562,51 @@ def prepare(guard, root, account, thread, take=True):
         guard.warn(f"took over {thread} from the root daemon; it is closed there.")
 
 
-def git(path, *args):
-    env = {name: value for name, value in os.environ.items() if not name.startswith("GIT_")}
+def visible(path, login):
+    """Whether native resume lists the rollout at PATH for LOGIN, (user, workspace) or None for one it does
+    not filter: since 0.168.0 its picker and --last leave out a session scoped to another ChatGPT login."""
+    if login is None:
+        return True
     try:
-        result = subprocess.run(["git", "-C", path, *args], env=env, stdin=subprocess.DEVNULL,
-                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, timeout=5, check=False)
-    except (OSError, ValueError, subprocess.SubprocessError):
-        return None
-    return None if result.returncode else result.stdout
+        with open(path, "rb") as stream:
+            meta = json.loads(stream.readline(8 * 1024 * 1024))["payload"]
+        return not meta.get("account_scoped") or all(
+            meta.get(key) in (None, own) for key, own in zip(("creator_user_id", "creator_account_id"), login))
+    except FAILURES:
+        return False  # native leaves out a session whose first line it cannot read, or whose rollout is gone
 
 
-CHECKOUTS = {}
-
-
-def checkout(path):
-    """(Git common directory, path within its checkout) for PATH, or None outside Git."""
-    if path not in CHECKOUTS:
-        lines = (git(path, "rev-parse", "--path-format=absolute", "--git-common-dir", "--show-prefix") or "").split("\n")
-        CHECKOUTS[path] = (os.path.realpath(lines[0]), lines[1]) if len(lines) >= 2 and os.path.isabs(lines[0]) else None
-    return CHECKOUTS[path]
-
-
-def scope(cwd):
-    """The native default picker/--last filter: CWD itself or, in a repository with
-    linked worktrees, the same location in any of its checkouts."""
-    here, repository = os.path.realpath(cwd), None
-
-    def matches(path):
-        nonlocal repository
-        if not isinstance(path, str) or not os.path.isabs(path) or not os.path.isdir(path):
-            return False
-        if os.path.realpath(path) == here:
-            return True
-        if repository is None:
-            repository = checkout(str(cwd)) or False
-        return bool(repository) and checkout(path) == repository
-
-    return matches
-
-
-def places(cwd):
-    """Native repository_cwd_filter paths: CWD, its resolved path, and the same place in
-    every checkout of its repository."""
-    result = list(dict.fromkeys([str(cwd), os.path.realpath(cwd)]))
-    here = checkout(str(cwd))
-    for line in (git(str(cwd), "worktree", "list", "--porcelain") or "").splitlines() if here else ():
-        if line.startswith("worktree "):
-            root = os.path.realpath(line.removeprefix("worktree "))
-            candidate = os.path.realpath(os.path.join(root, here[1]))
-            if (os.path.isdir(candidate) and candidate.startswith(root) and candidate not in result
-                    and checkout(candidate) == here):
-                result.append(candidate)
-    return result
-
-
-def latest(client, cwds, kinds, provider="openai"):
-    """The session native resume --last opens: the most recently updated one listed for
-    CWDS (any directory when None); nothing when its rollout file is gone.
-
-    Native lists the history of its configured provider; codex-as refuses any but openai."""
-    params = {"limit": 1, "sortKey": "updated_at", "sourceKinds": kinds, "archived": False,
-              "modelProviders": [provider]}
-    if cwds is not None:
-        params["cwd"] = cwds[0] if len(cwds) == 1 else cwds
+def latest(client, cwd, kinds, login):
+    """The session native resume --last opens: the most recently updated one with a rollout
+    file that is listed for CWD (any directory when None) and LOGIN, of every provider."""
+    params = {"limit": 25, "sortKey": "updated_at", "sourceKinds": kinds, "archived": False, "modelProviders": []}
+    if cwd is not None:
+        params["cwd"] = str(cwd)
     # Like native: the state database first, then a scan when it fails or finds no rollout.
     for state_only in (True, False):
-        try:
-            data = client.request("thread/list", {**params, "useStateDbOnly": state_only})["data"]
-        except RpcError:
-            if state_only:
-                continue
-            raise
-        path = data[0].get("path") if data else None
-        if isinstance(path, str) and os.path.exists(path):
-            return data[0]["id"]
+        cursor = None
+        for _ in range(100):
+            try:
+                page = client.request("thread/list", {**params, "useStateDbOnly": state_only, "cursor": cursor})
+            except RpcError:
+                if state_only:
+                    break
+                raise
+            for item in page["data"]:
+                path = item.get("path")
+                if isinstance(path, str) and os.path.exists(path) and visible(path, login):
+                    return item["id"]
+            cursor = page.get("nextCursor")
+            if not cursor:
+                break
     return None
 
 
-def release(guard, root, account, cwd, last=False, others=False, provider="openai"):
+def release(guard, root, account, cwd, last=False, others=False, login=None):
     """Picker and --last: before the native selection, take over what it can open from the
     root daemon. --last opens one session, so only that one; the picker lists the idle
-    top-level sessions of CWD (all when CWD is None) of its source kinds and provider
-    that have a first message. Interrupted takeovers are only recovered."""
+    top-level sessions of CWD (all when CWD is None) of its source kinds that have a first
+    message and that LOGIN sees. Interrupted takeovers are only recovered."""
     locks = root / "accounts/.locks"
     # Interrupted takeovers first: their sessions may be archived and no longer loaded.
     journals = [path.name.removesuffix(".handoff.json") for path in sorted(locks.glob("*.handoff.json"))]
@@ -659,7 +621,7 @@ def release(guard, root, account, cwd, last=False, others=False, provider="opena
             guard.warn(f"could not reach the root daemon ({error}); no takeover performed.")
         return
     taken, running = [], []
-    listed = scope(cwd) if cwd is not None else lambda path: True
+    here = None if cwd is None else os.path.realpath(cwd)
     # The native picker and --last list interactive sources unless --include-non-interactive.
     kinds = ["cli", "vscode", *(["exec", "appServer"] if others else [])]
     target = None
@@ -677,9 +639,9 @@ def release(guard, root, account, cwd, last=False, others=False, provider="opena
                 value = client.request("thread/read", {"threadId": thread, "includeTurns": False})["thread"]
                 # Spawned agents follow their parent's takeover; native lists no
                 # session without a first message, nor an ephemeral one.
-                if (value.get("source") not in kinds or not listed(value.get("cwd"))
+                if (value.get("source") not in kinds or here not in (None, os.path.realpath(value["cwd"]))
                         or not value.get("preview") or value.get("ephemeral")
-                        or value.get("modelProvider", provider) != provider):
+                        or not visible(value.get("path"), login)):
                     return
             outcome = take_over(guard, root, client, account, thread, ask=False)
             if outcome in ("running", "taken"):
@@ -698,7 +660,7 @@ def release(guard, root, account, cwd, last=False, others=False, provider="opena
         loaded = client.request("thread/loaded/list", {})["data"]
         if last and loaded:
             # After recovery, which makes a restored session the newest one.
-            target = latest(client, None if cwd is None else places(cwd), kinds, provider)
+            target = latest(client, cwd, kinds, login)
             if target in loaded:
                 attempt(target, check=False)
         else:

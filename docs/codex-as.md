@@ -263,34 +263,37 @@ archive/unarchive:
   status, or a backend that reports none), the launcher asks first. The status
   is a snapshot: a turn that starts just before the archive is still ended.
 - `resume --last` opens one session: the most recently updated one native
-  Codex lists (the state database first, then a scan), a top-level `cli` or
-  `vscode` session of the launch directory
-  (`-C`/`--cd` included) or, in a Git repository with linked worktrees, of the
-  same place in another checkout (same common directory and prefix); any
-  directory with `--all`, and `exec` and `appServer` sessions too with
-  `--include-non-interactive`. Native Codex opens nothing when that session's
-  rollout file is gone. The launcher asks the root daemon's `thread/list` the
-  same question, with native's list of directories, and takes over only that
-  session, when the daemon holds it and
-  it is idle; if it may be running it stays and is named, and native Codex opens
-  it into its conflict screen.
+  Codex lists (the state database first, then a scan) whose rollout file
+  exists, a top-level `cli` or `vscode` session of the launch directory
+  (`-C`/`--cd` included); any directory with `--all`, and `exec` and
+  `appServer` sessions too with `--include-non-interactive`. The launcher looks
+  that session up in the root daemon's `thread/list` and takes over only that
+  one, when the daemon holds it and it is idle; if it may be running it stays
+  and is named, and native Codex opens it into its conflict screen.
 - The picker selects inside native Codex, which reports the choice nowhere
   outside its process, so the launcher cannot wait for it. Before it starts, it
   takes over the idle top-level sessions the root daemon holds that the picker
-  lists by default: the same directory and source rules, the `openai` provider,
-  a first message (native lists no empty session) and not ephemeral. It names
-  them on stderr, including ones not selected afterwards. Native unarchive refreshes their modification time, so
+  lists by default: the same directory and source rules, a first message
+  (native lists no empty session) and not ephemeral. It names them on stderr,
+  including ones not selected afterwards. Native unarchive refreshes their modification time, so
   they move to the top of the picker. Sessions that may be running are left
   alone and named; selecting one shows the native conflict screen, and
   `codex-as NAME resume UUID` asks before ending it. Spawned agents follow their
   parent. A daemon-held session from another directory, reached by switching
-  the picker to all sessions, also shows the conflict screen; R cannot help
-  there, so quit and rerun with `--all` or `codex-as NAME resume UUID`.
-- The directory match uses resolved paths and Git's common directory, so it can
-  be slightly wider than native in rare layouts (a symlinked alias of the
-  directory, bare-repository worktrees, or the Worktrees feature disabled).
-  Linked worktrees need git 2.31 or newer on PATH; without it only the directory
-  itself matches.
+  the picker to the repository's other checkouts or to all sessions, also shows
+  the conflict screen; R cannot help there, so quit and rerun with `--all` or
+  `codex-as NAME resume UUID`.
+- For a ChatGPT login, `--last` and the picker leave out the sessions that
+  another user or workspace created, also with `--all`, and the launcher leaves
+  those in the root daemon. Sessions recorded before Codex 0.168.0 carry no
+  such mark and are listed for every login, and an API key login sees them all.
+  `resume UUID` continues a session of any login.
+- These are the rules of Codex 0.168.0 and newer. Clients before 0.168.0 list
+  the sessions of every login, before 0.167.0 only those of their own model
+  provider, and before 0.165.0 also those of the same place in linked Git
+  worktrees. With them `--last` can close an idle session that it does not
+  open, and a listed session that stays in the root daemon shows the conflict
+  screen; `resume UUID` avoids both.
 - A resume command with an option the launcher does not know takes nothing over
   and says so: clap rejects a typo such as `--lats` only after the launch. Its
   operand may then be that option's value, so a session name is not refused.

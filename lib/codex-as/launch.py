@@ -1108,7 +1108,8 @@ def launch_account(config, args, reserves, attempt=None, *, allow_update=True):
             handoff.prepare(guard, layout.root, account, plan.recover_id, take=False)
             if plan.scope is not None:
                 handoff.release(guard, layout.root, account, None if plan.scope == "all" else plan.scope,
-                                last=plan.last, others=plan.include_non_interactive)
+                                last=plan.last, others=plan.include_non_interactive,
+                                login=storage.owner(baseline))
     except BaseException:
         layout.close()
         raise

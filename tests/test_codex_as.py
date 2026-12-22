@@ -115,6 +115,15 @@ sys.exit(int(os.environ.get("FAKE_EXIT", "0")))
 '''
 
 
+def login(user, workspace):
+    """A fabricated ChatGPT login that names its user, as native Codex records a session's creator."""
+    claims = {'sub': 'fixture-B', 'https://api.openai.com/auth': {'chatgpt_user_id': user, 'chatgpt_account_id': workspace}}
+    payload = base64.urlsafe_b64encode(json.dumps(claims).encode()).decode().rstrip('=')
+    return {'auth_mode': 'chatgpt', 'OPENAI_API_KEY': None, 'last_refresh': '2026-10-01T00:00:00Z',
+            'tokens': {'id_token': 'fake.' + payload + '.fake', 'access_token': 'fixture-access',
+                       'refresh_token': 'fixture-refresh', 'account_id': workspace}}
+
+
 class HandoffDaemon:
     """Small local protocol peer; writer locks and archive moves are real."""
 
@@ -244,15 +253,16 @@ class HandoffDaemon:
             return {'data': [{'id': name} for name in ids], 'nextCursor': None}
         if method == 'thread/list':
             # Native resume --last: newest first, archived excluded, filtered by source kind.
-            assert params['sortKey'] == 'updated_at' and params['modelProviders'] == ['openai']
-            cwds = params.get('cwd')
-            allowed = None if cwds is None else {os.path.realpath(c) for c in ([cwds] if isinstance(cwds, str) else cwds)}
+            assert params['sortKey'] == 'updated_at' and params['modelProviders'] == []
+            cwd = params.get('cwd')
             ids = sorted((name for name in self.parents if (name in self.archived) == params['archived']
                           and self.source(name) in params['sourceKinds']
-                          and self.providers.get(name, 'openai') in params['modelProviders']
-                          and (allowed is None or os.path.realpath(self.cwds.get(name, os.getcwd())) in allowed)),
+                          and (cwd is None or os.path.realpath(self.cwds.get(name, os.getcwd())) == os.path.realpath(cwd))),
                          key=lambda name: -self.updated[name])
-            return {'data': [self.listing(name) for name in ids][:params['limit']], 'nextCursor': None}
+            start = int(params.get('cursor') or 0)
+            end = start + params['limit']
+            return {'data': [self.listing(name) for name in ids[start:end]],
+                    'nextCursor': str(end) if end < len(ids) else None}
         name = params['threadId']
         if method == 'thread/read':
             if name in self.unreadable:
@@ -616,7 +626,7 @@ class CodexAs(unittest.TestCase):
                 self.assertIn(ids[3], daemon.writers, 'an older session stays with the root daemon')
                 self.assertNotIn(ids[3], stderr.getvalue())
                 daemon.close()
-        for label in ('newest', 'newest elsewhere', 'newest not loaded', 'newest non-interactive'):
+        for label in ('newest', 'newest elsewhere', 'newest not loaded', 'newest non-interactive', 'newest without a rollout'):
             with self.subTest(label=label):
                 daemon, ids, attempts, run = self.handoff_fixture()
                 daemon.updated[ids[3]] = 10
@@ -626,6 +636,8 @@ class CodexAs(unittest.TestCase):
                     daemon.writers.pop(ids[3]).close()
                 elif label == 'newest non-interactive':
                     daemon.sources[ids[3]] = 'exec'
+                elif label == 'newest without a rollout':
+                    daemon.lose(ids[3])
                 with contextlib.redirect_stderr(io.StringIO()):
                     run(['resume', '--last'])
                 archived = [item for method, item in daemon.mutations if method == 'thread/archive']
@@ -640,8 +652,8 @@ class CodexAs(unittest.TestCase):
         self.assertEqual([item for method, item in daemon.mutations if method == 'thread/archive'], [ids[3]])
 
     def test_picker_takes_over_only_sessions_the_picker_shows(self):
-        # Native lists no session without a first message, nor another provider's.
-        for setting in ('preview', 'provider'):
+        # Native lists no session without a first message, but every provider's.
+        for setting, taken in (('preview', False), ('provider', True)):
             with self.subTest(setting=setting):
                 daemon, ids, attempts, run = self.handoff_fixture()
                 if setting == 'preview':
@@ -650,9 +662,49 @@ class CodexAs(unittest.TestCase):
                     daemon.providers[ids[3]] = 'other'
                 with contextlib.redirect_stderr(io.StringIO()):
                     run(['resume', '--all'])
-                self.assertIn(ids[3], daemon.writers)
+                self.assertEqual(ids[3] not in daemon.writers, taken)
                 self.assertNotIn(ids[0], daemon.writers)
                 daemon.close()
+
+    def created(self, name, creator, scoped=True):
+        """Session NAME's first line as native writes it, before 0.168.0 without its scope."""
+        (self.codex / 'sessions' / (name + '.jsonl')).write_text(json.dumps({'type': 'session_meta', 'payload': {
+            'id': name, **({'account_scoped': True} if scoped else {}),
+            'creator_user_id': creator[0], 'creator_account_id': creator[1]}}) + '\n')
+
+    def test_resume_leaves_another_logins_sessions_in_the_root_daemon(self):
+        # Native --last and the picker list for a ChatGPT login no scoped session of another one.
+        own, other = ('user-b', 'workspace-b'), ('user-r', 'workspace-r')
+        key = {'auth_mode': 'apikey', 'OPENAI_API_KEY': 'fixture-key', 'tokens': None}
+        for credential, creator, scoped, listed in (
+                (login(*own), other, True, False), (login(*own), ('user-b', 'workspace-x'), True, False),
+                (login(*own), own, True, True), (login(*own), (None, None), True, True),
+                (login(*own), other, False, True), (key, other, True, True)):
+            self.write_credential('B', credential)
+            for args in (['resume', '--last'], ['resume']):
+                with self.subTest(login=credential['auth_mode'], creator=creator, scoped=scoped, args=args):
+                    daemon, ids, attempts, run = self.handoff_fixture()
+                    daemon.updated[ids[3]] = 10
+                    self.created(ids[0], own)
+                    self.created(ids[3], creator, scoped)
+                    with contextlib.redirect_stderr(io.StringIO()):
+                        run(args)
+                    daemon.close()  # before a failure: the next fixture takes the same writer locks
+                    self.assertEqual(ids[3] not in daemon.writers, listed)
+                    self.assertEqual(ids[0] not in daemon.writers, args == ['resume'] or not listed)
+
+    def test_last_finds_its_session_behind_many_of_another_login(self):
+        self.write_credential('B', login('user-b', 'workspace-b'))
+        daemon, ids, attempts, run = self.handoff_fixture()
+        self.created(ids[0], ('user-b', 'workspace-b'))
+        for number in range(60):
+            name = f'12345678-1234-4234-8234-{number:012d}'
+            daemon.add_agent(name, None)  # a top-level session that nothing has open
+            daemon.updated[name] = 100 + number
+            self.created(name, ('user-r', 'workspace-r'))
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(run(['resume', '--last']), 0)
+        self.assertEqual([item for method, item in daemon.mutations if method == 'thread/archive'], [ids[0], ids[1]])
 
     def test_recovery_alone_does_not_take_a_session_over_again(self):
         # A journaled session the daemon still holds idle, outside --last's choice.
@@ -710,33 +762,6 @@ class CodexAs(unittest.TestCase):
             self.assertEqual(run(['-C', str(self.cwd), 'resume']), 77, 'the other directory stays held')
         self.assertNotIn(ids[3], daemon.writers)
         self.assertIn(ids[0], daemon.writers)
-
-    def test_picker_scope_includes_the_same_place_in_linked_worktrees(self):
-        git = ['git', '-c', 'user.name=fixture', '-c', 'user.email=fixture@example.invalid']
-        # A pre-commit hook inherits GIT_INDEX_FILE and friends from the outer commit.
-        env = {name: value for name, value in os.environ.items() if not name.startswith('GIT_')}
-        main, linked = self.base / 'repository', self.base / 'linked checkout'
-        (main / 'sub').mkdir(parents=True)
-        for args in (['init', '-q', str(main)], ['-C', str(main), 'commit', '-q', '--allow-empty', '-m', 'fixture'],
-                     ['-C', str(main), 'worktree', 'add', '-q', '--detach', str(linked)]):
-            subprocess.run(git + args, env=env, check=True)
-        (linked / 'sub').mkdir()
-        (linked / 'other').mkdir()
-        # resume --last asks the daemon with native's path list: here, and the same place elsewhere.
-        spec = importlib.util.spec_from_file_location('places_test_handoff', self.install / 'handoff.py')
-        handoff = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(handoff)
-        self.assertEqual(handoff.places(main / 'sub'), [str(main / 'sub'), os.path.realpath(linked / 'sub')])
-        self.assertEqual(handoff.places(self.cwd), [str(self.cwd)])
-        for cwd, taken in ((linked / 'sub', True), (linked / 'other', False), (linked, False)):
-            with self.subTest(cwd=cwd.name):
-                daemon, ids, attempts, run = self.handoff_fixture()
-                daemon.cwds[ids[3]] = str(cwd)
-                with contextlib.redirect_stderr(io.StringIO()):
-                    self.assertEqual(run(['--cd', str(main / 'sub'), 'resume']), 77)
-                self.assertEqual(ids[3] not in daemon.writers, taken)
-                self.assertIn(ids[0], daemon.writers, 'sessions of the launcher directory are outside --cd')
-                daemon.close()
 
     def test_picker_scope_arguments(self):
         spec = importlib.util.spec_from_file_location('scope_test_check', self.install / 'check.py')

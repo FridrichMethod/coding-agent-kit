@@ -27,7 +27,7 @@ Claude Code handles its own updates.
 <table>
 <tr>
 <td width="33%" valign="top"><h4>One CLI, many accounts</h4>
-Each account keeps its own credentials in <code>secrets_dir</code>. Codex accounts share configuration, sessions, history and SQLite state, so a session resumes under another account; Claude accounts inherit your existing configuration.</td>
+Each account keeps its own credentials in <code>secrets_dir</code>. Codex accounts share configuration, sessions, history and SQLite state, so another account can resume a session by its UUID; Claude accounts inherit your existing configuration.</td>
 <td width="33%" valign="top"><h4>The native CLI does the work</h4>
 Arguments go to the real <code>codex</code> or <code>claude</code>, and Codex's own token refresh writes through to the account's credentials. The kit implements no OAuth. It refuses what would change, revoke or bypass the account's login or split the shared state; with a reserve on, it also refuses launches the guard cannot watch, such as <code>claude-as NAME -p</code>.</td>
 <td width="33%" valign="top"><h4>Usage reserves</h4>
