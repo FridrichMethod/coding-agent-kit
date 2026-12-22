@@ -230,6 +230,7 @@ test('notification input cannot inject additional terminal sequences', () => {
 });
 
 test('Git guard preserves common bypass blocks without running submitted commands', () => {
+  const heredoc = (text) => `"$(cat <<'EOF'\n${text}\nEOF\n)"`; // a message as Claude Code writes it
   for (const command of [
     'git commit --no-verify -m test', 'git push --no-verify', 'git merge --no-verify topic',
     'git rebase --no-verify main', 'git cherry-pick --no-verify HEAD', 'git am --no-verify patch',
@@ -249,6 +250,14 @@ test('Git guard preserves common bypass blocks without running submitted command
     // Quotes that cannot be paired, and command substitutions: the whole rest counts.
     "bash -c 'git add . && git commit -n -m x'", 'bash -c "git commit -m \\"a; b\\" -n -q"',
     'git commit -m "$(cat <<\'EOF\'\n5" wide\nEOF\n)" -n', 'git commit -m $(date; id) -n',
+    // A heredoc message is text: its quotes and separators end neither it nor the command.
+    ...['fix: accept "a; b"', 'fix: accept "a | b"', 'fix: accept "a & b"', 'fix: accept "a\nb"',
+      'fix: x\n\n1) accept "a; b"', 'fix: x :) "a; b"'].map((text) => `git commit -m ${heredoc(text)} -n`),
+    `git commit -m ${heredoc('a')} -n && git commit -m ${heredoc('b')}`,
+    `git commit -m "$(cat <<'EOF'\na\nEOF\necho y)" -n && git commit -m ${heredoc('b')}`,
+    // Other substitutions: quotes nest in them, and the words of an unquoted one are arguments.
+    'git commit -m "$(date "+%F; %T")" -n', 'git commit -m "$(date "+%F; %T")" -nq',
+    'git commit -m "`date "+%F; %T"`" -n', "git commit $(cat <<'EOF'\n-m x -n\nEOF\n)",
   ]) assert.ok(bypassReason(command), command);
 
   const blocked = run('check-git-hooks.cjs', { tool_input: { command: 'git commit --no-verify' } });
