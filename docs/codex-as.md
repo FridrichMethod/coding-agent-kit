@@ -471,10 +471,6 @@ release whose code and suite ran:
 | 0.7.5 | 0.163.0, 0.166.0, 0.167.0 | 0.163.0 / 0.167.0, 0.167.0 / 0.163.0 |
 | 0.1.0 | 0.161.0, 0.162.1, 0.163.0 | 0.161.0 / 0.163.0, 0.162.1 / 0.163.0, 0.163.0 / 0.161.0 |
 
-A root daemon at 0.166.0 or newer needs kit 0.7.5 or newer. A takeover that an
-older kit left pending completes when the same command runs again with the
-current kit.
-
 ## Usage reserves
 
 [Account launchers](account-launchers.md#usage-reserves) describe what the
@@ -599,12 +595,11 @@ arguments:
   reads by time instead, the lines stamped from 5 seconds before the launch
   started, each snapshot with its own line's time and no model response
   needed before it, and records nothing, when the launch has no `turns` file
-  or one it cannot read (coding-agent-kit 0.9.0 or 0.9.1 started the launch),
-  when the event carries no turn id in UUID form or a path that is no rollout
-  below `sessions/`, when the `turns` file holds 1 MiB and the event's turn
-  is not in it, when the tail names no turn at all, and at a tool call
-  whose turn is not among the turns the tail names. A prompt whose turn the
-  tail does not name, while it names others, is judged by the launch's
+  or one it cannot read, when the event carries no turn id in UUID form or a
+  path that is no rollout below `sessions/`, when the `turns` file holds 1 MiB
+  and the event's turn is not in it, when the tail names no turn at all, and at
+  a tool call whose turn is not among the turns the tail names. A prompt whose
+  turn the tail does not name, while it names others, is judged by the launch's
   earlier turns there and the attested usage. When the rollout cannot be
   read, the guard uses the account's attested usage, and the session is never
   blind.

@@ -62,10 +62,6 @@ channel_ok() {
 version_ok() {
     case $1 in *.*.*.*) return 1 ;; *.*.*) channel_ok "${1%.*}" && number "${1##*.}" ;; *) return 1 ;; esac
 }
-# managed_ok CHANNEL: the channel has managed installs, which 0.6 introduced.
-managed_ok() {
-    [ "${1%.*}" -gt 0 ] || [ "${1#*.}" -ge 6 ]
-}
 
 # Shared by both modes. ours PATH: PATH is a link whose text is an absolute
 # path in root (the checkout, or the managed root), the form place writes.
@@ -549,7 +545,6 @@ select_tag() {
     last=$(printf '%s\n' "$list" | sed -n '$p')
     ch=${ch:-${last%.*}}
     channel_ok "$ch" || fail 1 "the channel $ch in $M/channel is not MAJOR.MINOR."
-    managed_ok "$ch" || fail 1 "channel $ch predates managed installs; the first channel with them is 0.6."
     best=
     for version in $list; do
         case $version in "$ch".*) best=$version ;; esac
@@ -612,7 +607,6 @@ main() {
             --channel)
                 if [ "${2-}" != main ]; then
                     channel_ok "${2-}" || fail 2 '--channel needs main or MAJOR.MINOR, for example 0.6.'
-                    managed_ok "$2" || fail 2 "channel $2 predates managed installs; the first channel with them is 0.6."
                 fi
                 channel=$2 managed=1 && shift
                 ;;

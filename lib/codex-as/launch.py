@@ -293,10 +293,10 @@ def recorded(layout, raw, state):
     whoever created the thread, and whether the part read of any such rollout, its last usage.TAIL bytes,
     names a turn at all (usage.witnessed): that rollout is viewed, and what stands there outside the noted
     turns is not this launch's, so a viewed rollout without a snapshot of them gives none. (None, False, None)
-    without a noted turn: no guard, hooks that Codex did not run or whose events named no turn, or a guard
-    older than the notes. A snapshot found also goes into the account's attested usage, codex-usage-NAME.json
-    beside the launch's state, when RAW, the login read after the run, has the tag the launcher noted at the
-    start; that write is best effort on its own, so it never keeps the account record from its snapshot."""
+    without a noted turn: no guard, or hooks that Codex did not run or whose events named no turn. A snapshot
+    found also goes into the account's attested usage, codex-usage-NAME.json beside the launch's state, when
+    RAW, the login read after the run, has the tag the launcher noted at the start; that write is best effort
+    on its own, so it never keeps the account record from its snapshot."""
     notes = noted_turns(state)
     if not notes or not notes[1]:
         return None, False, None

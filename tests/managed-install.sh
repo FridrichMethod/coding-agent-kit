@@ -88,7 +88,6 @@ release() {
 }
 fixture_git init -q "$SOURCE"
 fixture_git init -q --bare "$REMOTE"
-release v0.5.0
 release v0.6.0
 release v0.6.1 -a
 release v0.10.0 -a
@@ -645,7 +644,7 @@ logged "v0.6.10 --activate --channel 0.6 --prefix $H/.local/"
 run refusal-update sh "$ROOT/install.sh" --update
 expect refusal-update 1 '' "install.sh: no managed install in $M to update; install one first: install.sh --managed --channel MAJOR.MINOR"
 home channels
-for args in '--channel 0.5' '--channel 1' '--channel 0.6.1' '--channel 0.06' '--channel' '--purge' \
+for args in '--channel 1' '--channel 0.6.1' '--channel 0.06' '--channel' '--purge' \
     '--channel main.1' '--channel MAIN' '--channel main/other' '--channel HEAD' \
     '--update --activate' '--update --reinstall' '--uninstall --channel 0.6' '--uninstall --update' \
     '--uninstall --reinstall' '--bogus'; do
@@ -653,8 +652,6 @@ for args in '--channel 0.5' '--channel 1' '--channel 0.6.1' '--channel 0.06' '--
     boot channel /bin/sh -- $args
     [[ "$rc" == 2 && ! -s "$OUT/channel.out" && -s "$OUT/channel.err" ]] || die "install.sh $args: exit $rc, expected 2"
 done
-boot channel-old /bin/sh -- --channel 0.5
-expect channel-old 2 '' 'install.sh: channel 0.5 predates managed installs; the first channel with them is 0.6.'
 boot channel-none /bin/sh -- --channel 0.9
 expect channel-none 1 '' "install.sh: $URL has no release in channel 0.9."
 [[ ! -e "$M/current" && -z "$(find "$H" -type l)" ]] || die 'channel-none installed something'

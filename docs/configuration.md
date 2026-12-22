@@ -187,12 +187,6 @@ its sessions are refused as blind once they have had a reply.
 `--reserve-5h off --reserve-weekly off` before `NAME` turns both off for one
 launch.
 
-Only kit 0.9.0 and newer apply these tables as this section describes. A kit
-older than 0.8.0 warns `unknown key usage_reserve ignored` and launches
-without reserves, and a 0.8 kit applies them by rules of its own (see the
-[changelog](../CHANGELOG.md)), so run 0.9.0 or newer on every host that
-shares a file that turns a reserve on.
-
 ## Codex window starts
 
 Opt in by account name. To let `work` start only its weekly window, add
