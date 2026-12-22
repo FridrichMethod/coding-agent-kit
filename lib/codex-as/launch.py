@@ -333,7 +333,8 @@ def remember(config, layout, raw=None, plan=None, begun=None, state=None):
             old = metadata.read(path) or {}
         except ValueError:
             old = {}
-        last = old.get("usage") if isinstance(old.get("usage"), dict) else None
+        # Another email is another login under this name: the stored usage is not its own.
+        last = old.get("usage") if old.get("email") == email and isinstance(old.get("usage"), dict) else None
         known = last.get("seen_at") if last else None
         # Concurrent runs of one account: the newest snapshot wins, by its own time.
         if seen and (not isinstance(known, int) or seen["seen_at"] > known):

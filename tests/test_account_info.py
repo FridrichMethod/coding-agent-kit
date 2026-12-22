@@ -2135,6 +2135,23 @@ class Remember(unittest.TestCase):
             launch.remember(config, self.layout, self.raw, plan, NOW - 60)
         self.assertEqual(self.stored()["usage"]["seen_at"], NOW + 100)
 
+    def test_the_usage_of_another_login_under_the_name_is_dropped(self):
+        path = self.launch.metadata.directory(self.config, create=True) / "codex-A.json"
+        stored = reading(NOW, 23, 300, NOW + 60)
+
+        def raw(email, plan):
+            claims = {"email": email, "https://api.openai.com/auth": {"chatgpt_plan_type": plan, "chatgpt_user_id": USER}}
+            return json.dumps({"tokens": {"id_token": id_token(claims), "account_id": WORKSPACE}}).encode()
+
+        for login, record in ((raw("a@example.com", "pro"), {"email": "a@example.com", "plan": "pro", "usage": stored}),
+                              (raw("b@example.com", "plus"), {"email": "b@example.com", "plan": "plus"}),
+                              (json.dumps({"auth_mode": "apikey", "OPENAI_API_KEY": "sk-fabricated"}).encode(),
+                               {"plan": "API key"})):
+            with self.subTest(record=record):
+                self.launch.metadata.write(path, {"email": "a@example.com", "plan": "plus", "usage": stored})
+                self.launch.remember(self.config, self.layout, login)
+                self.assertEqual(self.stored(), record)
+
     def test_the_run_s_lines_begin_when_codex_started_to_the_millisecond(self):
         """The record takes the lines stamped from the moment before Codex started (BEGUN), less the
         millisecond a truncated stamp can lose: never a line that another account's client wrote into the
