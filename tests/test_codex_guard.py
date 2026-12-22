@@ -1748,7 +1748,7 @@ class GuardedLaunch(unittest.TestCase):
 
     def guarded(self, interactive=True):
         return [*self.head(interactive), "-c", PROMPT_HOOK, "-c", TOOL_HOOK, "-c", "features.goals=false",
-                "--disable", "goals"]
+                "--disable", "goals", *(["-c", "features.tui_multi_backend=false"] if interactive else [])]
 
     def request(self, account="A", owner=TAG, confirm=True, lines=None, on_claim=(), timeout=15, **env):
         self.record.unlink(missing_ok=True)
@@ -2071,7 +2071,7 @@ class GuardedLaunch(unittest.TestCase):
         self.trusted()
         self.configure("[usage_reserve]\nweekly = 10\n")
         for args, expected in ((["A"], self.guarded()), (["A", "fork"], [*self.guarded(), "fork"]),
-                               (["A", "review"], [*self.guarded(), "review"]),
+                               (["A", "review"], [*self.guarded()[:-2], "review"]),  # no TUI
                                (["A", "exec", "go"], [*self.guarded(False), "exec", "go"]),
                                (["A", "-m", "o3", "exec", "go"], [*self.guarded(False), "-m", "o3", "exec", "go"]),
                                # help is an image here, and the prompt comes from stdin.
@@ -2079,6 +2079,7 @@ class GuardedLaunch(unittest.TestCase):
                                # A caller's --no-daemon is not given twice; goals stay off after the caller's values.
                                (["A", "--no-daemon", "go"], [*self.head()[:-1], "-c", PROMPT_HOOK, "-c", TOOL_HOOK,
                                                              "-c", "features.goals=false", "--disable", "goals",
+                                                             "-c", "features.tui_multi_backend=false",
                                                              "--no-daemon", "go"]),
                                (["A", "--disable", "goals", "go"], [*self.guarded(), "--disable", "goals", "go"]),
                                # A --disable after a subcommand replaces the launcher's; the -c value stays.
@@ -3516,7 +3517,10 @@ class GuardedLaunch(unittest.TestCase):
     def test_the_minimum_codex_is_the_same_with_reserves(self):
         result = self.run_codex("--reserve-5h", "10", "A", env={"FAKE_VERSION": "codex-cli 0.161.0"})
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(self.recorded()["args"], self.guarded())
+        self.assertEqual(self.recorded()["args"], self.guarded()[:-2])  # it does not know the Cloud feature
+        result = self.run_codex("--reserve-5h", "10", "A", env={"FAKE_VERSION": "codex-cli 0.179.0-alpha.3"})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.recorded()["args"], self.guarded())  # a version that is not read counts as a new one
         result = self.run_codex("--reserve-5h", "10", "A", env={"FAKE_VERSION": "codex-cli 0.160.9"})
         self.assertEqual((result.returncode, result.stdout, result.stderr),
                          (1, "", "codex-as: Codex version 0.161.0 or newer is required; found codex-cli 0.160.9.\n"))

@@ -2,12 +2,12 @@
 
 With a usage reserve on, a launch that runs Codex's model work in this process
 is guarded: it gets the reserve guard's hooks (GUARD_HOOKS, as -c values before
-the caller's arguments) and goals off (GOALS_OFF), the guard's variables and a
-file for the notes of the turns Codex runs those hooks for, headed by the
-login's tag (guard_launch.prepare), and, after Codex exits, the account's
-usage (remember: from those turns when a rollout the hooks named shows a
-turn, by creator and time when none does but a hook ran, else nothing) and a
-check that Codex ran the hooks.
+the caller's arguments), goals off (GOALS_OFF) and in the TUI Codex Cloud off
+(CLOUD_OFF), the guard's variables and a file for the notes of the turns Codex
+runs those hooks for, headed by the login's tag (guard_launch.prepare), and,
+after Codex exits, the account's usage (remember: from those turns when a
+rollout the hooks named shows a turn, by creator and time when none does but a
+hook ran, else nothing) and a check that Codex ran the hooks.
 """
 
 from contextlib import closing, nullcontext
@@ -78,6 +78,11 @@ HOOK_KEYS = ("/<session-flags>/config.toml:user_prompt_submit:0:0", "/<session-f
 # --disable after a subcommand replaces, so the -c value has to hold on its own: a caller's --enable
 # goals and a -c value that could turn goals on (check.enables_goals) are refused.
 GOALS_OFF = ("-c", "features.goals=false", "--disable", "goals")
+# The TUI can move a conversation to Codex Cloud, by a key or by /new after a saved choice, and no hook of
+# this command line runs there. A Codex older than the feature warns about the key, or refuses it with
+# --strict-config.
+CLOUD_OFF = ("-c", "features.tui_multi_backend=false")
+CLOUD_SINCE = (0, 165, 0)
 # What a guarded launch adds to its message when it refuses.
 WITHOUT = ("; to launch without usage reserves, run codex-as --reserve-5h off --reserve-weekly off {account} "
            "with the same arguments.")
@@ -1081,6 +1086,8 @@ def launch_account(config, args, reserves, attempt=None, *, allow_update=True):
         for hook in GUARD_HOOKS:
             command += ["-c", hook]
         command.extend(GOALS_OFF)
+        if plan.form == "interactive" and (current is None or current >= CLOUD_SINCE):
+            command.extend(CLOUD_OFF)
     command.extend(native_args)
     baseline = None
     try:

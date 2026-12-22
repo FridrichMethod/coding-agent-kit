@@ -375,9 +375,9 @@ takeover fixture, and 0.155.1 also fails the refresh writeback test and lacks
   but `exec` also gets `-c check_for_update_on_startup=false` and `--no-daemon`
   (not repeated when the caller gives a root `--no-daemon`, which clap allows
   once). A launch with a [usage reserve](#usage-reserves) adds the guard's two
-  hooks and turns goals off before the caller's arguments. Subcommands and
-  options added by later releases pass through; the launcher never parses
-  `codex --help`.
+  hooks and turns goals off, and Codex Cloud in the TUI, before the caller's
+  arguments. Subcommands and options added by later releases pass through; the
+  launcher never parses `codex --help`.
 - A help or version flag before any subcommand or prompt (`NAME --help`,
   `NAME -V`), `help`, `update` and `completion` are the same for every login,
   so they run as plain `codex` with the root `CODEX_HOME`, no added flags and no
@@ -483,6 +483,7 @@ arguments:
 -c 'hooks.UserPromptSubmit=[{hooks=[{type="command",command="\"$CODING_AGENT_KIT_GUARD_PYTHON\" -I -B -S \"$CODING_AGENT_KIT_GUARD_SCRIPT\" prompt",timeout=20}]}]'
 -c 'hooks.PreToolUse=[{hooks=[{type="command",command="\"$CODING_AGENT_KIT_GUARD_PYTHON\" -I -B -S \"$CODING_AGENT_KIT_GUARD_SCRIPT\" tool",timeout=20}]}]'
 -c features.goals=false --disable goals
+-c features.tui_multi_backend=false   # the TUI, resume and fork with codex-cli 0.165.0 or newer
 ```
 
 - The tool hook has no matcher, so it sees every tool that reaches Codex's
@@ -528,6 +529,11 @@ arguments:
   value that could turn goals on are refused. In codex-cli 0.161.0 through
   0.169.0 `goals` is a stable feature and `--disable goals` is accepted
   without a warning.
+- Codex Cloud: with `tui_multi_backend`, on by default from codex-cli 0.178.0,
+  the TUI can start or continue a conversation in Codex Cloud, where no hook of
+  the command line runs, and saves that choice for later sessions. The key
+  exists from 0.165.0; an older Codex warns about an unknown key, and refuses
+  it with `--strict-config`, so it does not get the value.
 - The hooks feature is checked off in every configuration file that Codex may
   load for the launch: `<codex_home>/config.toml`, the selected profile's
   `<codex_home>/NAME.config.toml` (and the account home's own file of that
@@ -699,8 +705,9 @@ running `codex ARGS...`. What still differs:
 
 - The refusals above and a [shared update prompt](#codex-updates) before
   the account session starts.
-- With a usage reserve on, the guard's hooks, goals turned off, and the
-  refusals of [usage reserves](account-launchers.md#codex-as-with-a-reserve).
+- With a usage reserve on, the guard's hooks, goals and, in the TUI, Codex
+  Cloud turned off, and the refusals of
+  [usage reserves](account-launchers.md#codex-as-with-a-reserve).
 - Account launches never use a daemon, so `queue` and `agents`, which need
   one, are refused. Commands that act on a session the root daemon holds, such
   as `archive`, `delete` or `unarchive`, act through a separate backend, so for
