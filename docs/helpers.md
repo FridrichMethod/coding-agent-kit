@@ -146,6 +146,8 @@ pass started in the last 24 hours (the `last-run` file in
 `${XDG_STATE_HOME:-~/.local/state}/coding-agent-kit/prune-codex-sessions/`),
 spends at most 5 minutes on it, leaves the rest for the next pass, and
 writes what it did to `last-run.log` beside `last-run`, never to stdout.
+Codex stops the hook when the session that started it ends, so a pass ends
+there too, and a session of a few seconds may not start one.
 
 - `<codex_home>` is `CODEX_HOME`, else `~/.codex`, and `codex delete` runs
   with the hook's environment.
