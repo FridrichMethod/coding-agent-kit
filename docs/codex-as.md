@@ -665,8 +665,9 @@ oldest start first. It keeps the sessions of this account's ChatGPT user and
 workspace, as Codex records each session's creator, and groups each sub-agent with its parent; guardian reviews run no
 user hook and never count. The evidence is in the rollout lines stamped during
 the run: a model request is a line of a model response or a usable rate-limit
-snapshot, and a tool call one that the tool hook sees (a code-mode `exec`
-counts as one, although only the calls nested in it reach the hook).
+snapshot, and a tool call one that the tool hook sees. Of a code-mode `exec`
+only the calls nested in its script reach the hook, so it counts when the
+script names `tools`, the object that makes them.
 
 - The run's own, which give the warning and remove the marker: the sessions
   it resumed by id (a fork's source is not one); for a headless run, the exec sessions started in

@@ -1241,6 +1241,9 @@ NOTICE = ("codex-as: A: the usage reserve may not have been enforced in this run
 ANSWER = {"type": "response_item", "payload": {"type": "message", "role": "assistant", "content": []}}
 CALL = {"type": "response_item", "payload": {"type": "function_call", "name": "exec_command", "arguments": "{}",
                                              "call_id": "call-1"}}
+SCRIPTS = [{"type": "response_item", "payload": {"type": "custom_tool_call", "name": "exec", "call_id": "call-1",
+                                                 "input": script}}
+           for script in ("text(1 + 1)", "text(await tools.exec_command({cmd: 'true'}))")]
 
 
 def turn(cwd):
@@ -2400,6 +2403,8 @@ class GuardedLaunch(unittest.TestCase):
             ([CALL, snapshot(20.0)], ["prompt", "tool"], None),
             ([CALL, snapshot(20.0)], ["tool"], None),
             ([ANSWER, snapshot(20.0)], ["prompt"], None),
+            ([ANSWER, SCRIPTS[0], snapshot(20.0)], ["prompt"], None),  # code mode without a nested call
+            ([ANSWER, SCRIPTS[1], snapshot(20.0)], ["prompt"], "the guard's tool hook"),
             ([], [], None),  # no model request
         )
         sessions = self.root / "sessions"

@@ -693,12 +693,14 @@ class SessionRollout(unittest.TestCase):
 
     def test_tool_calls_that_a_tool_hook_sees(self):
         tools = (call(NOW), call(NOW, "apply_patch"), call(NOW, "spawn_agent", "collaboration"),
-                 call(NOW, "wait", "collaboration"), item(NOW, "custom_tool_call", name="exec", input=""),
+                 call(NOW, "wait", "collaboration"), item(NOW, "custom_tool_call", name="exec"),
+                 item(NOW, "custom_tool_call", name="exec", input="text(await tools.exec_command({cmd: 'true'}))"),
                  item(NOW, "local_shell_call", action={}))
         for record in tools:
             with self.subTest(record=record):
                 self.assertEqual(self.session([record]), dict(EMPTY, responded=True, tools=True))
         unseen = (call(NOW, "wait"), call(NOW, "write_stdin"), call(NOW, "wait", ""),
+                  item(NOW, "custom_tool_call", name="exec", input="text(1 + 1)"),  # code mode without a nested call
                   item(NOW, "web_search_call", status="completed"), item(NOW, "tool_search_call"))
         for record in unseen:
             with self.subTest(record=record):

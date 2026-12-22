@@ -415,9 +415,13 @@ def responded(kind, ptype, payload):
 
 
 def hooked(kind, ptype, payload):
-    """A call that a tool hook sees."""
+    """A call that a tool hook sees. Of a code-mode exec it sees only the calls nested in the script, which
+    reaches them through the global tools object alone; a script that cannot be read counts."""
     if kind != "response_item" or ptype not in CALLS:
         return False
+    if ptype == "custom_tool_call" and payload.get("name") == "exec":
+        script = payload.get("input")
+        return not isinstance(script, str) or "tools" in script
     return not (ptype == "function_call" and not payload.get("namespace") and payload.get("name") in UNHOOKED)
 
 
