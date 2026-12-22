@@ -117,6 +117,7 @@ def enroll(layout, codex):
             layout.secrets.mkdir(mode=0o700, exist_ok=True)
             guard.directory(layout.secrets, private=True)
             guard.exclusive(layout.target, raw)
+            layout.enrolled = True
             tty.write(f"Credentials saved for account {layout.name}.\n", "32")
     finally:
         tty.close()

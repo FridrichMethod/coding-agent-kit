@@ -289,6 +289,18 @@ os.execv(sys.argv[2], sys.argv[2:])
         self.assertEqual(record['stdin'], 'original stdin\n')
         self.assertEqual(record['args'][-3:], ['exec', '--json', 'login "two words"'])
 
+    def test_codex_relogin_after_a_logout_inside_codex_launches_with_the_new_login(self):
+        target, link = self.secret / 'codex-A.json', self.codex / 'accounts/A/auth.json'
+        self.assertEqual(self.run_as(SHELLS[0], ['A', 'exec', 'prompt'], {'FAKE_MODE': 'logout'}).returncode, 0)
+        self.assertFalse(os.path.lexists(link))
+        # The steps of the exit warning: move the secret aside, then run codex-as A.
+        target.rename(self.secret / 'revoked-A')
+        code, out, err, _ = self.terminal(['A', 'exec', 'prompt'], [('[y/N]', 'y')])
+        self.assertEqual((code, out, err), (0, 'stdout sentinel\n', 'stderr sentinel\n'))
+        self.assertTrue(target.read_bytes() == self.seed.read_bytes(), 'complete JSON changed')
+        self.assertEqual(os.readlink(link), str(target))
+        self.assertEqual(self.run_as(SHELLS[0], ['A', 'exec', 'prompt']).returncode, 0)
+
     def test_missing_decline_and_login_failure_do_not_change_auth(self):
         for answers, env in [([('[y/N]', '')], {}), ([('[y/N]', 'y')], {'LOGIN_FAIL': '1'})]:
             code, out, _, _ = self.terminal(['work'], answers, env)

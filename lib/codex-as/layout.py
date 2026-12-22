@@ -238,6 +238,7 @@ class Layout:
         self.auth = self.home / "auth.json"
         self.target = self.secrets / f"codex-{account}.json"
         self.fd = self.size = None
+        self.enrolled = False  # this launch logged the account in: a missing auth link is its to create
 
     def private_file(self, path):
         return self.g.private_metadata(path)
@@ -568,7 +569,7 @@ class Layout:
         with self.setup_lock():
             mended = self.mend_index()
             self.init_home()
-            if not os.path.lexists(self.auth) and self.setup_pending():
+            if not os.path.lexists(self.auth) and (self.enrolled or self.setup_pending()):
                 self.add_link(self.auth, self.target)
             else:
                 self.repair()
