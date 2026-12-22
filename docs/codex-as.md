@@ -732,14 +732,19 @@ running `codex ARGS...`. What still differs:
 - While native Codex runs, a SIGINT sent to the launcher alone is ignored: a
   terminal's Ctrl-C reaches native Codex directly, and forwarding would deliver
   it twice. Send it to the process group instead. Before native Codex starts,
-  Ctrl-C cancels the launch. SIGTERM and SIGHUP are forwarded; one that arrives
-  after native Codex exited takes effect once the exit repair is done. A signal
-  that the caller ignores, as `nohup` does with SIGHUP, stays ignored and is not
-  forwarded. When native Codex dies of SIGINT, SIGTERM, SIGHUP, SIGKILL or
-  SIGPIPE, the launcher dies of the same signal; other signals exit with 128
-  plus the signal number.
+  Ctrl-C cancels the launch. SIGTERM, SIGHUP and SIGQUIT are forwarded; one that
+  arrives after native Codex exited takes effect once the exit repair is done. A
+  signal that the caller ignores, as `nohup` does with SIGHUP, stays ignored and
+  is not forwarded. When native Codex dies of SIGINT, SIGTERM, SIGHUP, SIGQUIT,
+  SIGKILL or SIGPIPE, the launcher dies of the same signal; other signals exit
+  with 128 plus the signal number.
 - Codex's own hint at exit, `To continue this session, run: codex resume ID`,
   names plain `codex`; continue the session with `codex-as NAME resume ID`.
+- Two TUI actions need plain `codex`; every account shares their result.
+  `/import` from an account writes the skills and commands it takes from Claude
+  Code to `<codex_home>/accounts/.agents/skills`, where Codex does not look, and
+  still reports success. Resetting the memories (`/memories`) fails, because
+  Codex refuses the account's `memories` link.
 - A logout inside Codex (`/logout`) is native and revokes the account's tokens
   in `<secrets_dir>/codex-NAME.json`; the launcher cannot stop it, and warns at
   exit with the steps to log in again. A write through the link that names
