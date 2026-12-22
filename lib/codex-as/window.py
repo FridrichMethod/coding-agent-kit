@@ -62,7 +62,7 @@ def _path(directory, tag):
     directory = Path(directory)
     info = directory.lstat()
     if (not directory.is_absolute() or not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid()
-            or stat.S_IMODE(info.st_mode) != 0o700):
+            or info.st_mode & 0o777 != 0o700):
         raise ValueError("expected an owned, real 0700 guard directory")
     return directory / f"codex-window-{tag}.json"
 

@@ -483,7 +483,7 @@ def directory(path, private=False):
     if others_can_write(info, path):
         fail(f"{path}: directory must not be writable by other users (other write, or group write by a group "
              f"that is not your private group); run chmod go-w {shlex.quote(str(path))}.")
-    if private and stat.S_IMODE(info.st_mode) != 0o700:
+    if private and info.st_mode & 0o777 != 0o700:
         fail(f"{path}: private credential/account directory must have permissions 0700; review it before changing permissions.")
 
 

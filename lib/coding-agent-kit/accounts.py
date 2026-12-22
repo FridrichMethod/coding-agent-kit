@@ -141,7 +141,7 @@ def directory(config, create=False, name="accounts", *, check=False):
     if _others_can_write(parent, path.parent):
         raise ValueError(f"{path.parent}: must be a real directory that other users cannot change; run "
                          f"chmod go-w {shlex.quote(str(path.parent))}.")
-    if not stat.S_ISDIR(info.st_mode) or info.st_uid != uid or stat.S_IMODE(info.st_mode) != 0o700:
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != uid or info.st_mode & 0o777 != 0o700:
         raise ValueError(f"{path}: must be an owned, real directory with permissions 0700.")
     return path
 

@@ -677,7 +677,7 @@ def _window_changed(previous, owner, fresh, now):
 
 
 def _private_directory(info):
-    return stat.S_ISDIR(info.st_mode) and info.st_uid == os.getuid() and stat.S_IMODE(info.st_mode) == 0o700
+    return stat.S_ISDIR(info.st_mode) and info.st_uid == os.getuid() and info.st_mode & 0o777 == 0o700
 
 
 def _notify(directory, folder):

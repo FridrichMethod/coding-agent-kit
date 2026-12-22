@@ -177,7 +177,7 @@ def locked(root, thread):
         return False
     try:
         parent = os.fstat(directory)
-        if parent.st_uid != os.getuid() or stat.S_IMODE(parent.st_mode) != 0o700:
+        if parent.st_uid != os.getuid() or parent.st_mode & 0o777 != 0o700:
             raise ValueError("session writer lock directory must be owned and private (0700).")
         # Native OpenOptions uses the caller's umask: 0664 is valid INSIDE
         # this verified 0700 directory. Open relative to its verified fd,

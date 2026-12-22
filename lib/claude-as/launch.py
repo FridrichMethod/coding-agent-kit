@@ -214,7 +214,7 @@ def fail(message):
 def directory(path, config):
     info = path.lstat()
     if (not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid()
-            or stat.S_IMODE(info.st_mode) != 0o700):
+            or info.st_mode & 0o777 != 0o700):
         name = ".secrets" if path == config.home / ".secrets" else str(path)
         fail(name + " must be an owned, real directory with permissions 0700.")
 

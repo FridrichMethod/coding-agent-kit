@@ -92,7 +92,7 @@ def directory(path, *, private=False):
     info = path.lstat()
     if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid():
         raise ValueError(f"unsafe directory {path}: not a real directory of yours.")
-    if private and stat.S_IMODE(info.st_mode) != 0o700:
+    if private and info.st_mode & 0o777 != 0o700:
         raise ValueError(f"unsafe directory {path}: its mode must be 0700.")
     if reason := settings.unsafe(info, path):  # the rule for the configuration file's directories
         raise ValueError(f"unsafe directory {path}: {reason}")

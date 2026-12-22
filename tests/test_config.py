@@ -910,6 +910,41 @@ class PrivateGroupDirectories(unittest.TestCase):
             with self.assertRaises(ValueError):
                 accounts.directory(metadata, create=True)
 
+    def test_an_inherited_set_group_id_bit_does_not_make_a_private_directory_unsafe(self):
+        """On Linux a directory made below one with the bit has it too, and chmod 700 keeps it. Every check of a 0700
+        directory agrees, those of the usage records and the reserve guard included; group access stays refused."""
+        for name, path in (("codex", "lib/codex-as/launch.py"), ("guard", "lib/coding-agent-kit/guard.py")):
+            spec = importlib.util.spec_from_file_location("set_group_id_" + name, ROOT / path)
+            self.modules[name] = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(self.modules[name])
+        codex, thread = self.modules["codex"], "12345678-1234-4234-8234-123456789abc"
+        state = SimpleNamespace(state_dir=self.place.parent, secrets_dir=self.place.parent / "secrets")
+        limits = {"five_hour": {"used_percentage": 1, "resets_at": 4102444800}}
+        root = self.place.parent / "root"
+        root.mkdir()
+        (root / "thread-writer-locks").mkdir(mode=0o700)
+        checks = {
+            "check": lambda path: self.modules["check"].directory(path, private=True),
+            "claude-as": lambda path: self.modules["launch"].directory(path, SimpleNamespace(home=self.place.parent)),
+            "accounts": lambda path: self.modules["accounts"].directory(state, name=path.name, check=True),
+            "guard": lambda path: self.modules["guard"].record(path / "claude-work.usage.json", limits, 4102440000),
+            "window": lambda path: codex.window_module("window")._path(path, "0" * 16),
+            "schedule": lambda path: codex.window_module("schedule").directory(path, private=True),
+            "handoff": lambda path: codex.handoff.locked(root, thread),
+        }
+        for name, check in checks.items():
+            path = root / "thread-writer-locks" if name == "handoff" else self.place
+            os.chown(path, -1, os.getgid())  # macOS refuses the bit for a group that the user is not in
+            for mode, refused in ((0o2700, False), (0o2750, True), (0o755, True)):
+                with self.subTest(check=name, mode=oct(mode)):
+                    path.chmod(mode)
+                    self.assertEqual(stat.S_IMODE(path.stat().st_mode), mode)
+                    self.assertEqual(codex.usage._private_directory(path.lstat()), not refused)
+                    if refused:
+                        self.assertRaises(ValueError, check, path)
+                    else:
+                        check(path)
+
 
 class Launchers(unittest.TestCase):
     """The real launchers from kit copies, in a temporary HOME with recording fakes."""

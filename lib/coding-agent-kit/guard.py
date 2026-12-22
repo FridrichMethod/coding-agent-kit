@@ -646,7 +646,7 @@ def record(path, limits, now):
     if not path.is_absolute() or not USAGE_FILE.fullmatch(path.name):
         raise ValueError(f"{path}: not a Claude usage file")
     folder = os.lstat(path.parent)
-    if not stat.S_ISDIR(folder.st_mode) or folder.st_uid != os.getuid() or stat.S_IMODE(folder.st_mode) != 0o700:
+    if not stat.S_ISDIR(folder.st_mode) or folder.st_uid != os.getuid() or folder.st_mode & 0o777 != 0o700:
         raise ValueError(f"{path.parent}: not an owned, real directory with permissions 0700")
     content = merged_record(path, incoming, now)
     if content is None:
