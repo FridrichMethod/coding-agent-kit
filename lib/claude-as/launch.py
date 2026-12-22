@@ -1115,9 +1115,12 @@ def main():
             tty.confirm(f"Account {account} does not exist. Login and save a new account?")
             label = ask_label(tty, metadata)
             token = enroll(executable, tty)
-            secret.mkdir(mode=0o700, exist_ok=True)
-            directory(secret, config)
-            save(target, token)
+            try:
+                secret.mkdir(mode=0o700, exist_ok=True)
+                directory(secret, config)
+                save(target, token)
+            except OSError as error:
+                fail(f"{target}: the new token could not be saved ({error.strerror or error}).")
             tty.write(f"Credentials saved for account {account}.\n", "32")
             if label:
                 save_label(config, metadata, account, label)

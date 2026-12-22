@@ -78,6 +78,8 @@ if sys.argv[1:] == ['setup-token']:
         sys.stdout.write(frame[i:i+7]); sys.stdout.flush()
     if variant == 'normal':
         print(frame, flush=True) # Repeated renderer frame must deduplicate.
+    if os.environ.get('CLAUDE_ENROLLED_ELSEWHERE'):
+        pathlib.Path(os.environ['CLAUDE_ENROLLED_ELSEWHERE']).touch(0o600)
     if os.environ.get('CLAUDE_DAMAGE_TTY'):
         changed = termios.tcgetattr(0)
         changed[3] &= ~(termios.ECHO | termios.ICANON)
@@ -686,6 +688,17 @@ os.execv(sys.argv[2], sys.argv[2:])
                 self.assertEqual(code, 0, err)
                 self.assertEqual(json.loads(self.record.read_text())['umask'], 0o027)
         self.assertEqual((self.secret / 'claude-work').stat().st_mode & 0o777, 0o600)
+
+    def test_claude_token_that_cannot_be_saved_names_the_file_and_the_reason(self):
+        target = self.secret / 'claude-work'
+        code, out, err, tty = self.terminal(['work'], [('[y/N]', 'y'), (LABEL_PROMPT, 'a label')],
+                                            {'CLAUDE_ENROLLED_ELSEWHERE': str(target)}, tool='claude-as')
+        self.assertEqual((code, out, err),
+                         (1, '', f'claude-as: {target}: the new token could not be saved (File exists).\n'))
+        self.assertNotIn(CLAUDE_TOKEN, tty)
+        self.assertEqual(target.read_text(), '', "the other enrolment's file was replaced")
+        self.assertFalse((self.state / 'claude-work.json').exists(), 'a label was saved without a token')
+        self.assertFalse(self.record.exists(), 'Claude started without a saved token')
 
     def test_claude_ignores_and_keeps_a_native_login_layout(self):
         """<secrets_dir>/native-claude-accounts is no part of the kit: its names are neither listed, labelled
