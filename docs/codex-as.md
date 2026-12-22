@@ -41,6 +41,12 @@ executable, configuration and account again. An ordinary update failure
 prints a warning and continues if the CLI is still usable. An interruption
 cancels the launch.
 
+With automatic updates enabled, `codex update` of codex-cli 0.179.0 or newer
+also updates Codex's managed background server. Restarting it may interrupt
+active or queued work there. When only that step fails, Codex reports a failure
+although the new CLI is installed, so the warning says that the update may have
+been applied.
+
 To turn off startup checks, set `check_for_update_on_startup = false` at
 the top level of `<codex_home>/config.toml`. An opt-out in a selected
 profile, project, system or managed file checked by the launcher also

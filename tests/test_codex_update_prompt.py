@@ -307,7 +307,8 @@ class UpdatePrompt(unittest.TestCase):
         self.env["FAIL_UPDATE"] = "1"
         text, calls = self.launch("A", "resume", "--last", reply=b"1\n")
         self.assertEqual([c["args"] for c in calls].count(["update"]), 1)
-        self.assertRegex(text, r"(?i)failed|warning")
+        self.assertIn("may restart Codex's shared background server", text)
+        self.assertIn("Codex update failed, though it may have been applied.", text)
         self.assertEqual(calls[-1]["version"], "0.177.4")
         self.assertEqual(calls[-1]["args"][-2:], ["resume", "--last"])
 

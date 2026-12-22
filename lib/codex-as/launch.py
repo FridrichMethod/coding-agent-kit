@@ -1010,7 +1010,7 @@ def offer_update(config, codex, current):
             termios.tcflush(tty, termios.TCIFLUSH)
             version = ".".join(map(str, current))
             tty.write(f"codex-as: Codex update available ({version} -> {offer.latest})\n"
-                      "  1. Update now (codex update for all accounts)\n"
+                      "  1. Update now (codex update for all accounts; may restart Codex's shared background server)\n"
                       "  2. Skip\n"
                       "  3. Skip until next version\n"
                       "Choose [2] ", "36")
@@ -1077,7 +1077,7 @@ def launch_account(config, args, reserves, attempt=None, *, allow_update=True):
                 if status < 0 or status in (128 + sig for sig in RERAISED):
                     return status
                 if status:
-                    guard.warn("Codex update failed. Continuing with the installed version.")
+                    guard.warn("Codex update failed, though it may have been applied. Continuing with the installed version.")
                 # Even on Skip, files can change while the menu is open.
                 # Resolve the command and validate the launch again, once.
                 return launch_account(config, args, reserves, attempt, allow_update=False)
