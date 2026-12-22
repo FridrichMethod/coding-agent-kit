@@ -109,7 +109,8 @@ if mode == "hold":
             pathlib.Path(os.environ["FAKE_SIGINT_COUNT"]).write_text(str(count[0]))
         signal.signal(signal.SIGINT, interrupted)
     pathlib.Path(os.environ["FAKE_READY"]).write_text(str(os.getpid()))
-    while not pathlib.Path(os.environ["FAKE_GATE"]).exists():
+    gate = pathlib.Path(os.environ["FAKE_GATE"])
+    while gate.parent.exists() and not gate.exists():  # a failed test removes the directory without opening the gate
         time.sleep(.01)
 print("stdout sentinel")
 print("stderr sentinel", file=sys.stderr)
