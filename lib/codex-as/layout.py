@@ -269,14 +269,19 @@ class Layout:
         if os.path.lexists(self.secrets):
             self.g.directory(self.secrets, private=True)
 
-    def lock(self, fd, operation):
-        """Unattended requests never wait on another client's lease or index repair."""
+    def lock(self, fd, operation, wait=0):
+        """Unattended requests never wait on another client's lease or index repair, and at most WAIT seconds
+        for the setup lock, which the accounts of one batch take at the same moment."""
         if not self.nonblocking:
             return fcntl.flock(fd, operation)
-        try:
-            fcntl.flock(fd, operation | fcntl.LOCK_NB)
-        except BlockingIOError:
-            self.g.fail(f"{self.name}: account lock is busy.")
+        deadline = time.monotonic() + wait
+        while True:
+            try:
+                return fcntl.flock(fd, operation | fcntl.LOCK_NB)
+            except BlockingIOError:
+                if time.monotonic() >= deadline:
+                    self.g.fail(f"{self.name}: account lock is busy.")
+            time.sleep(0.01)
 
     def share(self):
         self.lock(self.fd, fcntl.LOCK_SH)
@@ -332,7 +337,7 @@ class Layout:
             if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid()
                     or info.st_nlink != 1 or stat.S_IMODE(info.st_mode) != 0o600):
                 self.g.fail("unsafe shared layout lease; no initialization performed.")
-            self.lock(fd, fcntl.LOCK_EX)
+            self.lock(fd, fcntl.LOCK_EX, wait=1)
             yield
         finally:
             os.close(fd)

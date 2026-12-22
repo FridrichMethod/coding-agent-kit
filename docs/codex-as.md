@@ -99,13 +99,14 @@ Hosts with separate state cannot coordinate. Another client can use the
 account without updating this host's readings, so an extra request is
 still possible.
 
-An unattended check exits 1 if an account or setup lock is busy before
-launch. No attempt has been recorded yet, so a later invocation can try
-again. After recording the attempt, the launcher rechecks the account
-link, login, workspace and local hook marker before running Codex. A failed
-check leaves the attempt recorded. Avoid changing the login during the
-command. The native CLI opens its credentials separately, and the kit can
-only verify that its prompt hook ran after the native command returns.
+An unattended check exits 1 if an account lock is busy before launch, or if
+the setup lock that all accounts share stays busy for one second. No attempt
+has been recorded yet, so a later invocation can try again. After
+recording the attempt, the launcher rechecks the account link, login,
+workspace and local hook marker before running Codex. A failed check leaves
+the attempt recorded. Avoid changing the login during the command. The
+native CLI opens its credentials separately, and the kit can only verify
+that its prompt hook ran after the native command returns.
 
 One attempt runs a fresh `codex exec` with a private empty working directory,
 a read-only sandbox, low reasoning effort, closed stdin and a fixed prompt

@@ -1852,7 +1852,7 @@ class GuardedLaunch(unittest.TestCase):
 
         def busy(**options):
             try:
-                result, calls = self.request(timeout=3, **options)
+                result, calls = self.request(timeout=5, **options)  # one second of it for the setup lock
             except subprocess.TimeoutExpired:
                 self.fail("the request waited for a busy lock")
             self.assertIn("busy", result.stderr)
@@ -1868,6 +1868,30 @@ class GuardedLaunch(unittest.TestCase):
         result, calls = self.request()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual([row[0] for row in calls], ["claim", "confirm"])
+
+    def test_window_request_waits_a_second_for_the_setup_lock_alone(self):
+        """The accounts of a batch start at the same moment and take one setup lock in turn."""
+        with patch.dict(os.environ, self.env, clear=True):
+            start = layout.Layout(check, "A", settings.load(), nonblocking=True)
+        self.assertTrue(start.acquire())
+        self.addCleanup(start.close)
+        with start.setup_lock():
+            pass  # creates the file
+        locks = self.root / "accounts/.locks"
+        with (locks / ".layout.lock").open("r+b") as sibling, (locks / "A.lock").open("r+b") as client:
+            fcntl.flock(sibling, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            with patch.object(time, "sleep", side_effect=lambda _: fcntl.flock(sibling, fcntl.LOCK_UN)) as sleep:
+                with start.setup_lock():
+                    sleep.assert_called_once()
+            fcntl.flock(sibling, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            with patch.object(time, "sleep") as sleep, patch.object(time, "monotonic", side_effect=(0, 0.9, 1)):
+                with self.assertRaisesRegex(ValueError, "busy"), start.setup_lock():
+                    self.fail("the setup lock was held")
+                sleep.assert_called_once()
+            fcntl.flock(start.fd, fcntl.LOCK_UN)
+            fcntl.flock(client, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            with patch.object(time, "sleep", side_effect=self.fail), self.assertRaisesRegex(ValueError, "busy"):
+                start.share()
 
     def test_window_request_busy_lease_after_exec_does_not_block_cleanup(self):
         self.trusted()
