@@ -322,7 +322,7 @@ class HandoffDaemon:
     def load(self, name):
         """The root daemon opens NAME: it holds the native writer lock."""
         stream = (self.root / 'thread-writer-locks' / (name + '.lock')).open('wb')
-        fcntl.flock(stream, fcntl.LOCK_EX)
+        fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)  # a failed subtest's daemon may still hold it
         self.writers[name] = stream
 
     def delete(self, name):
