@@ -195,6 +195,8 @@ WRAPS = ("the command Claude Code runs the usage reserve guard's hooks and statu
 # What Claude Code's isEnvTruthy reads as on, and the values it documents as off.
 ON_WORDS = ("1", "true", "yes", "on")
 OFF_WORDS = ("", "0", "false", "no", "off")
+# Set from the caller in __main__ and given back to Claude Code: the launcher itself creates files under umask 077.
+CALLER_UMASK = 0o077
 
 
 def shown(word):
@@ -1092,6 +1094,7 @@ def main():
         fail("real Claude executable not found on PATH." if config.claude == "claude"
              else f"the configured claude executable {config.claude} was not found.")
     if query:
+        os.umask(CALLER_UMASK)
         os.execv(executable, [executable, *args])
     metadata = kit_module("accounts")
     if guarded:
@@ -1122,11 +1125,12 @@ def main():
     usage_environment(env, config, metadata, account, token)
     env["CLAUDE_CODE_OAUTH_TOKEN"] = token
     injected = guard(env, metadata, guard_launch, policy, account, form, usage, guard_dir) if guarded else []
+    os.umask(CALLER_UMASK)
     os.execve(executable, [executable, *injected, *args], env)
 
 
 if __name__ == "__main__":
-    os.umask(0o077)
+    CALLER_UMASK = os.umask(0o077)
     try:
         main()
     except (OSError, ValueError, TypeError, KeyError, AttributeError, UnicodeError, RecursionError, RuntimeError):

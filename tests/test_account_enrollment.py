@@ -62,6 +62,7 @@ if sys.argv[1:] == ['setup-token']:
     dest = pathlib.Path(os.environ['CLAUDE_CONFIG_DIR'])
     assert dest != pathlib.Path(os.environ['HOME']) / '.claude'
     assert os.isatty(0)
+    assert os.umask(0o077) == 0o077
     pathlib.Path(os.environ['FAKE_LOGIN_HOME']).write_text(str(dest))
     print('\x1b]8;id=example;https://claude.com/cai/oauth/authorize?state=fixture\x07Sign in\x1b]8;;\x07', flush=True)
     token = os.environ['CLAUDE_FAKE_TOKEN']
@@ -88,7 +89,7 @@ record = {'args': sys.argv[1:], 'stdin': sys.stdin.read(), 'cwd': os.getcwd(),
           'selected': os.environ.get('CLAUDE_CODE_OAUTH_TOKEN') == os.environ['CLAUDE_FAKE_TOKEN'],
           'config_dir': os.environ.get('CLAUDE_CONFIG_DIR'), 'browser': os.environ.get('BROWSER'),
           'usage_file': os.environ.get('CODING_AGENT_KIT_USAGE_FILE'), 'token_id': os.environ.get('CODING_AGENT_KIT_TOKEN_ID'),
-          'claude_pid': os.environ.get('CODING_AGENT_KIT_CLAUDE_PID'), 'pid': os.getpid(),
+          'claude_pid': os.environ.get('CODING_AGENT_KIT_CLAUDE_PID'), 'pid': os.getpid(), 'umask': os.umask(0o077),
           'tty_flags': [bool(flags & termios.ECHO), bool(flags & termios.ICANON)]}
 pathlib.Path(os.environ['FAKE_RECORD']).write_text(json.dumps(record))
 print('stdout sentinel'); print('stderr sentinel', file=sys.stderr)
@@ -675,6 +676,16 @@ os.execv(sys.argv[2], sys.argv[2:])
         self.assertEqual(code, 0, err)
         record = json.loads(self.record.read_text())
         self.assertEqual((record['usage_file'], record['token_id'], record['claude_pid']), (None, None, None))
+
+    def test_claude_keeps_the_callers_umask_and_the_token_stays_private(self):
+        self.addCleanup(os.umask, os.umask(0o027))
+        for args, answers in ((['work', '--help'], []), (['work'], [('[y/N]', 'y'), (LABEL_PROMPT, '')]), (['work'], [])):
+            with self.subTest(args=args, answers=answers):
+                self.record.unlink(missing_ok=True)
+                code, _, err, _ = self.terminal(args, answers, tool='claude-as')
+                self.assertEqual(code, 0, err)
+                self.assertEqual(json.loads(self.record.read_text())['umask'], 0o027)
+        self.assertEqual((self.secret / 'claude-work').stat().st_mode & 0o777, 0o600)
 
     def test_claude_ignores_and_keeps_a_native_login_layout(self):
         """<secrets_dir>/native-claude-accounts is no part of the kit: its names are neither listed, labelled

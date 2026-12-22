@@ -2,7 +2,6 @@
 # claude-as ACCOUNT [CLAUDE_ARGS...]
 # Existing token: launch. Missing token: confirm, native setup-token, save, launch.
 set -eu
-umask 077
 # The kit release of this launcher; tests/test_config.py checks it against
 # the first heading of CHANGELOG.md.
 _claude_as_version=0.16.0
