@@ -347,6 +347,13 @@ class EveryLaunch(Fixture):
         # The whole file is in a grammar such a Python reads, so it gets as far as the check.
         ast.parse(script.read_text(), feature_version=(3, 6))
 
+    def test_an_entry_that_vanishes_during_the_listing_is_left_out(self):
+        """Codex replaces its logins in the same directory through a temporary file."""
+        secrets = self.home / ".secrets"
+        entries = [secrets / name for name in (".auth-gone", "claude-gone", "claude-work")]
+        with unittest.mock.patch.object(Path, "iterdir", return_value=iter(entries)):
+            self.assertEqual(launch.accounts(secrets, None), ["work"])
+
 
 class Guarded(Fixture):
     """A launch with a reserve on: hooks injected, the launch exported, the background closed."""
