@@ -2055,8 +2055,25 @@ class CodexAs(unittest.TestCase):
         self.assertEqual(index.read_text(), self.index_line(kept, "kept") + self.index_line(theirs, "theirs")
                          + self.index_line(named, "named"))
 
+    def test_a_line_that_codex_cannot_read_in_the_shared_index_never_refuses_the_copy(self):
+        """Codex keeps a line that it cannot read, such as a torn last one, when it rewrites the index for a
+        deletion (codex-cli 0.179.0), so the copy holds it as the shared index does."""
+        self.assertEqual(self.run_as(SHELLS[0], ["A", "exec", "prompt"]).returncode, 0)
+        kept, gone, named, theirs, index = self.index_fixture()
+        link = self.codex / "accounts/A/session_index.jsonl"
+        next(self.codex.glob(f"sessions/*/*/*/rollout-*-{gone}.jsonl")).unlink()
+        odd = json.dumps({"id": kept, "thread_name": None}) + '\n{"id": "019a0000-0000'
+        with index.open("a") as stream:
+            stream.write(odd)
+        link.unlink()
+        link.write_text(self.index_line(kept, "kept") + odd + "\n" + self.index_line(named, "named"))
+        result = self.run_as(SHELLS[0], ["A", "exec", "prompt"])
+        self.assertEqual((result.returncode, result.stderr), (0, self.MENDED + "stderr sentinel\n"))
+        self.assertEqual(os.readlink(link), str(index))
+        self.assertEqual(index.read_text(), self.index_line(kept, "kept") + odd + "\n" + self.index_line(named, "named"))
+
     def test_an_index_copy_that_is_no_session_index_is_left_to_its_owner(self):
-        """A file where the index link was that holds anything but index lines refuses the launch, unchanged."""
+        """A file where the index link was with a line of its own that is no index line refuses the launch, unchanged."""
         self.assertEqual(self.run_as(SHELLS[0], ["A", "exec", "prompt"]).returncode, 0)
         link = self.codex / "accounts/A/session_index.jsonl"
         shared = (self.codex / "session_index.jsonl").read_bytes()

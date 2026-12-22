@@ -517,8 +517,8 @@ class Layout:
         filtered copy of the account's own. Run while no other client of the account runs: under Codex's
         index locks of both homes, the copy's lines that the shared index lacks join it, the shared index's
         lines of the threads that the copy lacks and no rollout holds any more (the sessions deleted) leave
-        it, and the link is restored. Returns whether it mended. A copy that is not a Codex session index is
-        left to its owner (validate() refuses the launch)."""
+        it, and the link is restored. Returns whether it mended. A copy with a line of its own that is no
+        index line is left to its owner (validate() refuses the launch)."""
         path, shared = self.home / INDEX, self.root / INDEX
         try:
             if not (os.path.lexists(self.home / "codex-as.initialized") and stat.S_ISREG(path.lstat().st_mode)):
@@ -529,12 +529,13 @@ class Layout:
         with self.index_lock(self.home), self.index_lock(self.root):
             own, _ = self.index_bytes(path)
             own = [line for line in own.split(b"\n") if line]
-            if any(index_thread(line) is None for line in own):
-                self.g.fail(f"managed link {path} was replaced by a file that is not a Codex session index; "
-                            f"preserve it and restore the link before launch.")
             raw, mode = self.index_bytes(shared)
             theirs = [line for line in raw.split(b"\n") if line]
             present = set(theirs)
+            # Codex copies a shared line that it cannot read (a torn one, say) as it stands.
+            if any(index_thread(line) is None for line in own if line not in present):
+                self.g.fail(f"managed link {path} was replaced by a file that is not a Codex session index; "
+                            f"preserve it and restore the link before launch.")
             added = list(dict.fromkeys(line for line in own if line not in present))
             gone = {index_thread(line) for line in theirs} - {index_thread(line) for line in own} - {None}
             if gone:
