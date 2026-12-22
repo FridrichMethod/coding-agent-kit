@@ -91,7 +91,7 @@ fixture_git init -q --bare "$REMOTE"
 release v0.5.0
 release v0.6.0
 release v0.6.1 -a
-release v0.7.0 -a
+release v0.10.0 -a
 fixture_git -C "$SOURCE" commit -q --allow-empty -m 'unreleased work on main'
 fixture_git -C "$SOURCE" push -q "$REMOTE" main
 
@@ -337,7 +337,7 @@ for args in --update '' --uninstall; do
     run "locked${args:+-}${args#--}" sh "$M/current/install.sh" $args
     expect "locked${args:+-}${args#--}" 75 '' "install.sh: another install.sh holds $MP/.lock; nothing changed."
 done
-boot locked-boot /bin/sh -- --channel 0.7
+boot locked-boot /bin/sh -- --channel 0.10
 expect locked-boot 75 '' "install.sh: another install.sh holds $MP/.lock; nothing changed."
 boot locked-main /bin/sh -- --channel main
 expect locked-main 75 '' "install.sh: another install.sh holds $MP/.lock; nothing changed."
@@ -345,7 +345,7 @@ exec 8<&-
 logged "v0.6.1 --update
 v0.6.1
 v0.6.1 --uninstall
-v0.6.1 --managed --channel 0.7"
+v0.6.1 --managed --channel 0.10"
 [[ "$(snapshot "$H")" == "$BEFORE" ]] || die 'a locked run wrote below HOME'
 
 printf '==> --update takes a newer patch only; a running launcher keeps its release\n'
@@ -399,20 +399,20 @@ v0.6.3 --activate --channel 0.6 --prefix $H/.local/"
 [[ "$(releases)" == 'v0.6.2 v0.6.3 -> releases/v0.6.3' ]] || die "update-prune: $(releases)"
 
 printf '==> a different --channel switches, also back; --update never leaves the channel\n'
-run channel-up sh "$M/current/install.sh" --channel 0.7
-expect channel-up 0 'coding-agent-kit: switched from v0.6.3 to v0.7.0 (channel 0.7).'
-logged "v0.6.3 --channel 0.7
-v0.7.0 --activate --channel 0.7 --prefix $H/.local/"
-[[ "$(cat "$M/channel")" == 0.7 && "$(releases)" == 'v0.6.3 v0.7.0 -> releases/v0.7.0' ]] || die "channel-up: $(releases)"
+run channel-up sh "$M/current/install.sh" --channel 0.10
+expect channel-up 0 'coding-agent-kit: switched from v0.6.3 to v0.10.0 (channel 0.10).'
+logged "v0.6.3 --channel 0.10
+v0.10.0 --activate --channel 0.10 --prefix $H/.local/"
+[[ "$(cat "$M/channel")" == 0.10 && "$(releases)" == 'v0.10.0 v0.6.3 -> releases/v0.10.0' ]] || die "channel-up: $(releases)"
 release v0.6.4
 run update-channel "$M/current/install.sh" --update
-expect update-channel 0 "$(already v0.7.0 0.7)"
-logged 'v0.7.0 --update'
+expect update-channel 0 "$(already v0.10.0 0.10)"
+logged 'v0.10.0 --update'
 run channel-down "$M/current/install.sh" --update --channel 0.6
-expect channel-down 0 'coding-agent-kit: switched from v0.7.0 to v0.6.4 (channel 0.6).'
-logged "v0.7.0 --update --channel 0.6
+expect channel-down 0 'coding-agent-kit: switched from v0.10.0 to v0.6.4 (channel 0.6).'
+logged "v0.10.0 --update --channel 0.6
 v0.6.4 --activate --channel 0.6 --prefix $H/.local/"
-[[ "$(cat "$M/channel")" == 0.6 && "$(releases)" == 'v0.6.4 v0.7.0 -> releases/v0.6.4' ]] || die "channel-down: $(releases)"
+[[ "$(cat "$M/channel")" == 0.6 && "$(releases)" == 'v0.10.0 v0.6.4 -> releases/v0.6.4' ]] || die "channel-down: $(releases)"
 [[ "$(links "$H/.local")" == "$LINKS" ]] || die 'a channel switch changed a link'
 
 printf '==> a foreign path refuses an update, which keeps the current release\n'
@@ -474,7 +474,7 @@ home download
 mkdir "$H/completions" # not the kit's
 cp "$ROOT/install.sh" "$H/install.sh"
 run download sh "$H/install.sh"
-expect download 0 "$(installed v0.7.0)"
+expect download 0 "$(installed v0.10.0)"
 run download-uninstall sh "$H/install.sh" --uninstall
 [[ "$rc" == 0 && -z "$(links "$H/.local")" ]] || die 'a downloaded install.sh --uninstall left the managed links'
 : >"$LOG"
@@ -482,16 +482,16 @@ run download-uninstall sh "$H/install.sh" --uninstall
 printf '==> the default channel is the newest release'"'"'s; a remembered one stays\n'
 home default
 boot default /bin/sh
-expect default 0 "$(installed v0.7.0)"
-logged "v0.7.0 --activate --channel 0.7 --prefix $H/.local/"
-release v0.8.0
+expect default 0 "$(installed v0.10.0)"
+logged "v0.10.0 --activate --channel 0.10 --prefix $H/.local/"
+release v0.11.0
 run default-update "$M/current/install.sh" --update
-expect default-update 0 "$(already v0.7.0 0.7)"
-logged 'v0.7.0 --update'
+expect default-update 0 "$(already v0.10.0 0.10)"
+logged 'v0.10.0 --update'
 # A checkout's install.sh with --managed is the bootstrap too, and delegates.
 run default-checkout "$ROOT/install.sh" --managed
-expect default-checkout 0 "$(already v0.7.0 0.7)"
-logged 'v0.7.0 --managed'
+expect default-checkout 0 "$(already v0.10.0 0.10)"
+logged 'v0.10.0 --managed'
 boot default-purge /bin/sh -- --uninstall --purge
 [[ "$rc" == 0 && ! -e "$M" ]] || die 'default-purge'
 : >"$LOG"
@@ -507,12 +507,12 @@ expect prefix-checkout 0 "$(installed v0.6.5 "$PREFIX")"
 logged "v0.6.5 --activate --channel 0.6 --prefix $PREFIX/"
 [[ "$(cat "$M/prefix")" == "$PREFIX" && ! -e "$H/.local/bin" && ! -e "$H/.local/share/coding-agent-kit" ]] ||
     die 'prefix: the prefix or the managed root'
-release v0.6.6
+release v0.6.10
 run prefix-update XDG_DATA_HOME="$DATA" BASH_COMPLETION_USER_DIR="$H/.local/share/bash-completion" \
     "$M/current/install.sh" --update
-expect prefix-update 0 'coding-agent-kit: switched from v0.6.5 to v0.6.6 (channel 0.6).'
+expect prefix-update 0 'coding-agent-kit: switched from v0.6.5 to v0.6.10 (channel 0.6).'
 logged "v0.6.5 --update
-v0.6.6 --activate --channel 0.6 --prefix $PREFIX/"
+v0.6.10 --activate --channel 0.6 --prefix $PREFIX/"
 [[ ! -e "$H/.local/bin" ]] || die 'prefix-update linked into the default prefix'
 run prefix-uninstall XDG_DATA_HOME="$DATA" BASH_COMPLETION_USER_DIR="$H/.local/share/bash-completion" \
     "$M/current/install.sh" --uninstall --purge
@@ -537,7 +537,7 @@ expect main 0 "$(installed "$tip")"
 same "$M/current/docs/marker" first
 for tool in codex-as claude-as; do
     run "main-$tool" "$tool" --version
-    expect "main-$tool" 0 "coding-agent-kit 0.6.6 (managed $tip, channel main)"
+    expect "main-$tool" 0 "coding-agent-kit 0.6.10 (managed $tip, channel main)"
 done
 helpers_work main-helpers
 BEFORE="$(snapshot "$H")"
@@ -559,14 +559,14 @@ advance_main second
 ln -s "$SOURCE" "$M/releases/$tip"
 : >"$LOG"
 run main-foreign-tree env -u CODING_AGENT_KIT_REPO_URL "$M/current/install.sh" --update
-logged 'v0.6.6 --update'
+logged 'v0.6.10 --update'
 expect main-foreign-tree 1 '' "install.sh: refusing a symlink at $M/releases/$tip."
 [[ -L "$M/releases/$tip" && "$(readlink "$M/current")" == "releases/$first" ]] || die 'a linked export changed the install'
 rm "$M/releases/$tip"
 mkdir "$M/releases/$tip"
 ln -s "$SOURCE/install.sh" "$M/releases/$tip/install.sh"
 run main-foreign-script env -u CODING_AGENT_KIT_REPO_URL "$M/current/install.sh" --update
-logged 'v0.6.6 --update'
+logged 'v0.6.10 --update'
 expect main-foreign-script 1 '' "install.sh: refusing a symlink at $M/releases/$tip/install.sh."
 rm "$M/releases/$tip/install.sh"
 rmdir "$M/releases/$tip"
@@ -597,15 +597,15 @@ printf '#!/bin/sh\nexit 3\n' >"$M/current/install.sh"
 boot main-repair /bin/sh CODING_AGENT_KIT_REPO_URL="file://$TIP" -- --reinstall
 [[ "$rc" == 0 ]] && cmp -s "$SOURCE/install.sh" "$M/current/install.sh" || die 'main repair failed'
 run main-to-tag "$M/current/install.sh" --channel 0.6
-expect main-to-tag 0 "coding-agent-kit: switched from $tip to v0.6.6 (channel 0.6)."
+expect main-to-tag 0 "coding-agent-kit: switched from $tip to v0.6.10 (channel 0.6)."
 [[ "$(cat "$M/channel")" == 0.6 && -d "$M/releases/$tip" && ! -e "$M/releases/$second" ]] || die 'numeric rollback'
 # A release that predates this option would reject --channel main. Trap any
 # hand-over to it. An interrupted switch can also leave channel ahead of current.
 printf '#!/bin/sh\nexit 2\n' >"$M/current/install.sh"
 printf 'main\n' >"$M/channel"
 boot main-migrate /bin/sh CODING_AGENT_KIT_REPO_URL="file://$TIP" -- --managed --channel main
-expect main-migrate 0 "coding-agent-kit: switched from v0.6.6 to $tip (channel main)."
-[[ -d "$M/releases/v0.6.6" && "$(readlink "$M/current")" == "releases/$tip" ]] || die 'main migration'
+expect main-migrate 0 "coding-agent-kit: switched from v0.6.10 to $tip (channel main)."
+[[ -d "$M/releases/v0.6.10" && "$(readlink "$M/current")" == "releases/$tip" ]] || die 'main migration'
 run main-uninstall "$M/current/install.sh" --uninstall --purge
 [[ "$rc" == 0 && ! -e "$M" ]] || die 'main uninstall'
 
@@ -638,7 +638,7 @@ expect refusal 1 '' "install.sh: refusing $H/.local/bin/codex-as: a symlink to $
 install.sh: refusing $H/.local/bin/claude-as: a file, not an absolute link into $MP
 install.sh: refusing $H/.claude/coding-agent-kit/notify.cjs: a symlink to ../elsewhere/notify.cjs, not an absolute link into $MP
 install.sh: nothing changed; move those paths aside or choose another --prefix."
-logged "v0.6.6 --activate --channel 0.6 --prefix $H/.local/"
+logged "v0.6.10 --activate --channel 0.6 --prefix $H/.local/"
 [[ ! -e "$M/current" && ! -L "$M/current" ]] || die 'a refused first install made current'
 [[ "$(snapshot "$H/.local/bin")$(snapshot "$H/.claude")" == "$BEFORE" ]] || die 'a refused install changed a path'
 [[ -z "$(find "$H/.local/share" -type l)" ]] || die 'a refused install placed a link'
@@ -724,20 +724,28 @@ kill "$STALL"
 STALL=''
 [[ "$(snapshot "$H")" == "$BEFORE" ]] || die 'a stalled update wrote below HOME'
 run stall-after sh "$M/current/install.sh" --update
-expect stall-after 0 "$(already v0.6.6 0.6)"
+expect stall-after 0 "$(already v0.6.10 0.6)"
 
 printf '==> --reinstall repairs a broken release that every other run is handed to\n'
 : >"$LOG"
 printf '#!/bin/sh\nexit 3\n' >"$M/current/install.sh"
 boot reinstall-broken /bin/sh -- --channel 0.6
 [[ "$rc" == 3 ]] || die "reinstall-broken: exit $rc"
+# A clone that fails after the listing worked keeps the installed tree and clone.
+mkdir "$TMP/no clone"
+printf '#!/bin/sh\ncase " $* " in *" clone "*) exit 1 ;; esac\nexec "%s" "$@"\n' "$TOOLS/git" >"$TMP/no clone/git"
+chmod 755 "$TMP/no clone/git"
+boot reinstall-noclone /bin/sh PATH="$TMP/no clone:$FAKES:$H/.local/bin:$TOOLS" -- --reinstall
+expect reinstall-noclone 1 '' "install.sh: cannot clone $URL."
+[[ "$(releases)" == 'v0.6.10 -> releases/v0.6.10' && -f "$M/current/install.sh" && -d "$M/repo.git" ]] ||
+    die 'a failed --reinstall removed the install'
 boot reinstall /bin/sh -- --reinstall
-expect reinstall 0 "coding-agent-kit: exported v0.6.6 again from $URL.
-$(already v0.6.6 0.6)"
-logged "v0.6.6 --activate --channel 0.6 --prefix $H/.local/"
-fixture_git --git-dir="$REMOTE" show v0.6.6:install.sh >"$TMP/released install.sh"
+expect reinstall 0 "coding-agent-kit: exported v0.6.10 again from $URL.
+$(already v0.6.10 0.6)"
+logged "v0.6.10 --activate --channel 0.6 --prefix $H/.local/"
+fixture_git --git-dir="$REMOTE" show v0.6.10:install.sh >"$TMP/released install.sh"
 cmp -s "$TMP/released install.sh" "$M/current/install.sh" || die '--reinstall did not restore the release'
-[[ "$(releases)" == 'v0.6.6 -> releases/v0.6.6' && -d "$M/repo.git" ]] || die "reinstall: $(releases)"
+[[ "$(releases)" == 'v0.6.10 -> releases/v0.6.10' && -d "$M/repo.git" ]] || die "reinstall: $(releases)"
 
 printf '==> the remembered prefix must be absolute; stray temporary links are removed\n'
 printf 'relative/dir\n' >"$M/prefix"
@@ -747,7 +755,7 @@ printf '%s\n' "$H/.local" >"$M/prefix"
 ln -s nowhere "$H/.local/bin/.tmp.coding-agent-kit.1"
 ln -s nowhere "$H/.claude/coding-agent-kit/.tmp.coding-agent-kit.1"
 run stray sh "$M/current/install.sh" --update
-expect stray 0 "$(already v0.6.6 0.6)"
+expect stray 0 "$(already v0.6.10 0.6)"
 [[ ! -L "$H/.local/bin/.tmp.coding-agent-kit.1" && ! -L "$H/.claude/coding-agent-kit/.tmp.coding-agent-kit.1" ]] ||
     die 'a stray temporary link stayed'
 
@@ -773,7 +781,7 @@ chmod 755 "$NOLOCK/python3"
 HOST="$(python3 -I -c 'import socket; print(socket.gethostname())')"
 home nolock
 boot nolock /bin/sh PATH="$H/.local/bin:$NOLOCK" -- --channel 0.6
-expect nolock 0 "$(installed v0.6.6)"
+expect nolock 0 "$(installed v0.6.10)"
 [[ ! -e "$M/.lock.d" ]] || die 'the lock directory stayed after the run'
 BUSY="install.sh: another install.sh holds $MP/.lock; nothing changed."
 sh -c 'exit 0' &
@@ -789,7 +797,7 @@ for entry in "75 elsewhere 1 $NOW" "75 $HOST $$ $NOW" "0 $HOST $GONE $NOW" "0 el
     if [[ "${entry%% *}" == 75 ]]; then
         expect nolock-held 75 '' "$BUSY"
     else
-        expect nolock-held 0 "$(already v0.6.6 0.6)"
+        expect nolock-held 0 "$(already v0.6.10 0.6)"
         [[ ! -e "$M/.lock.d" ]] || die "nolock: the lock of ${entry#* } stayed"
     fi
     rm -rf "$M/.lock.d"
@@ -807,14 +815,25 @@ boot caller /bin/sh -- --channel 0.6
 CALLER="$TMP/caller"
 fixture_git init -q "$CALLER"
 fixture_git -C "$CALLER" config "url.file://$TMP/missing/.insteadOf" "file://$TMP/"
-release v0.6.7
+release v0.6.11
 run caller-git GIT_DIR="$CALLER/.git" sh -c 'cd "$1" && exec "$2" --update' sh "$CALLER" "$M/current/install.sh"
-expect caller-git 0 'coding-agent-kit: switched from v0.6.6 to v0.6.7 (channel 0.6).'
-release v0.6.8
+expect caller-git 0 'coding-agent-kit: switched from v0.6.10 to v0.6.11 (channel 0.6).'
+release v0.6.12
 run caller-relative GIT_DIR="$CALLER/.git" CODING_AGENT_KIT_REPO_URL=../remote.git \
     sh -c 'cd "$1" && exec "$2" --update' sh "$CALLER" "$M/current/install.sh"
-expect caller-relative 0 'coding-agent-kit: switched from v0.6.7 to v0.6.8 (channel 0.6).'
+expect caller-relative 0 'coding-agent-kit: switched from v0.6.11 to v0.6.12 (channel 0.6).'
 [[ -z "$(fixture_git -C "$CALLER" tag)" ]] || die 'an update wrote its tags into the repository of the caller'
+
+printf '==> a repository that lags behind never moves a channel back\n'
+MIRROR="$TMP/mirror.git"
+fixture_git clone -q --bare "$REMOTE" "$MIRROR"
+fixture_git -C "$SOURCE" tag v0.10.9
+fixture_git -C "$SOURCE" push -q "$REMOTE" refs/tags/v0.10.9
+home lagging
+boot lagging-new /bin/sh -- --channel 0.10
+[[ "$rc" == 0 && "$(releases)" == *'-> releases/v0.10.9' ]] || die "lagging-new: $(releases)"
+run lagging-old CODING_AGENT_KIT_REPO_URL="file://$MIRROR" "$M/current/install.sh" --update
+expect lagging-old 0 "$(already v0.10.9 0.10)"
 
 [[ -z "$(ls -A "$WORK")" ]] || die 'a run wrote into its working directory'
 if grep -rl -e fabricated-access "$OUT"; then
