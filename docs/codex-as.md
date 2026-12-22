@@ -11,7 +11,9 @@ codex-as ayting exec --json "Check the tests"
 For existing accounts, `codex-as` can [offer an update](#codex-updates)
 before the session starts. For a new account it asks for confirmation,
 runs native device login in an empty temporary `CODEX_HOME`, saves the
-credentials and continues the original command.
+credentials and continues the original command. On a volume that ignores
+case, as macOS's by default, a name that differs from a saved account only
+in case is refused.
 
 The launcher's [own options](account-launchers.md#own-options) include
 offline account queries. `codex-as --list` (`-l`) prints account names,

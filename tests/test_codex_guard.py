@@ -347,6 +347,39 @@ class LaunchForms(Fixture):
             with self.subTest(args=args):
                 self.assertIsNone(self.plan(args).profile)
 
+    def test_another_spelling_of_an_account_name_is_refused(self):
+        """A volume that ignores case (here a stand-in for os.path.lexists) finds work's login under the name Work,
+        whose reserves are its own. A listing that misses the login, as during its replacement, refuses nothing."""
+        secrets = self.home / ".secrets"
+        secrets.mkdir(mode=0o700)
+        login = secrets / "codex-work.json"
+        login.touch(mode=0o600)
+        codex = self.base / "bin/codex"
+        codex.parent.mkdir()
+        codex.touch(mode=0o755)
+        real, listing = os.path.lexists, os.listdir
+        lexists = lambda path: real(path) or os.fspath(path).lower() == str(login).lower()
+        start = lambda name: launch.launch_account(self.config, [name, "-C", str(self.cwd)], launch.reserve.Overrides())
+        with patch.dict(os.environ, {"HOME": str(self.home), "PATH": str(codex.parent)}, clear=True), \
+                patch.object(launch.guard, "PROJECT_TOP", self.base), patch.object(os.path, "lexists", lexists), \
+                patch.object(launch, "check_version", side_effect=RuntimeError("the name passed")):
+            with self.assertRaisesRegex(ValueError, r"^no account Work; a saved account differs from it only in case "):
+                start("Work")
+            for name in ("work", "other"):
+                with self.subTest(name=name), self.assertRaisesRegex(RuntimeError, "the name passed"):
+                    start(name)
+            with patch.object(os, "listdir", lambda path: [name for name in listing(path) if name != login.name]), \
+                    self.assertRaisesRegex(RuntimeError, "the name passed"):
+                start("work")
+            secrets.chmod(0o755)
+            with self.assertRaisesRegex(ValueError, "must have permissions 0700"):
+                start("Work")
+            secrets.chmod(0o700)
+            (secrets / "codex-Work.json").touch(mode=0o600)
+            if len(listing(secrets)) == 2:  # not on a volume that ignores case
+                with self.assertRaisesRegex(RuntimeError, "the name passed"):
+                    start("Work")
+
     def test_app_server_s_startup_sign_out_is_refused_as_logout_is(self):
         """codex-cli 0.169.0: app-server --startup-sign-out (which needs --print-startup-config) signs the account out
         as logout does, removing its auth.json and revoking its tokens. clap takes the switch only before app-server's

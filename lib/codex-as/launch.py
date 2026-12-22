@@ -1039,6 +1039,11 @@ def launch_account(config, args, reserves, attempt=None, *, allow_update=True):
     check_updates = guard.preflight(account, plan, config, profiles)
     sqlite = storage.shared_sqlite(guard, layout.root, plan.cwd, plan.profile)
     layout.root_check()
+    if os.path.lexists(layout.target):
+        # A volume that ignores case, as macOS's by default, opens another account's login by this name.
+        names = os.listdir(layout.secrets)
+        if layout.target.name not in names and layout.target.name.lower() in map(str.lower, names):
+            guard.fail(f"no account {account}; a saved account differs from it only in case (codex-as --list).")
     if attempt is not None and not os.path.lexists(layout.target):
         guard.fail(f"no account {account}.")
     status, current = check_version(codex, unattended=attempt is not None)
