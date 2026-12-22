@@ -301,7 +301,7 @@ def arguments(args, config):
         else:
             flag, sep, value = arg, "", ""
         if flag in REFUSED:
-            fail("unsupported option; profiles, remote/provider/auth overrides are refused.")
+            fail("unsupported option; remote/provider/auth overrides are refused.")
         if flag == "--startup-sign-out" and command == "app-server":
             # Removes auth.json and revokes the tokens (codex-cli 0.169.0). clap takes it only before app-server's
             # subcommand, but a word before it may be the value of an option this scan does not know.
@@ -405,6 +405,9 @@ def arguments(args, config):
         form = "refused"
     else:
         form = "interactive" if command in INTERACTIVE else "headless" if command in HEADLESS else "plain"
+    if "--cloud" in unknown and not query and command in INTERACTIVE | EXEC:
+        # Codex would refuse it for the sqlite_home that the launcher adds, a setting the caller never gave.
+        fail("unsupported option; Codex does not take --cloud with the shared SQLite home that codex-as sets.")
     exact = target is not None and not last and not query
     if exact and not unknown and session_id(target) is None:
         fail("resume/fork requires a session UUID; use --last or the native picker instead of a session name.")

@@ -314,6 +314,21 @@ class LaunchForms(Fixture):
                 with self.assertRaises(ValueError):
                     self.plan(args)
 
+    def test_an_account_override_and_a_cloud_session_are_refused_by_name(self):
+        """codex-cli 0.179.0 refuses --cloud with the sqlite_home that every launch gets. Help still prints, and
+        behind another command's words the option belongs to them."""
+        with self.assertRaisesRegex(ValueError, r"^unsupported option; remote/provider/auth overrides are refused\.$"):
+            self.plan(["--oss"])
+        for args in (["--cloud"], ["--cloud", "go"], ["exec", "--cloud", "go"], ["--cloud", "exec", "go"],
+                     ["exec", "go", "--cloud"], ["exec", "resume", UUID, "--cloud"], ["resume", "--cloud"],
+                     ["fork", UUID, "--cloud"]):
+            with self.subTest(args=args), self.assertRaisesRegex(ValueError, r"^unsupported option; Codex does not take --cloud "):
+                self.plan(args)
+        for args in (["--cloud", "--help"], ["exec", "--cloud", "--help"], ["exec", "--", "--cloud"], ["--cloud-skills-snapshot", "x"],
+                     ["mcp", "add", "server", "program", "--cloud"], ["sandbox", "program", "--cloud"]):
+            with self.subTest(args=args):
+                self.plan(args)
+
     def test_app_server_s_startup_sign_out_is_refused_as_logout_is(self):
         """codex-cli 0.169.0: app-server --startup-sign-out (which needs --print-startup-config) signs the account out
         as logout does, removing its auth.json and revoking its tokens. clap takes the switch only before app-server's

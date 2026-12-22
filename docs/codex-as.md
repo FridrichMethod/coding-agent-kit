@@ -394,7 +394,9 @@ takeover fixture, and 0.155.1 also fails the refresh writeback test and lacks
   (foreground `remote-control` and other `app-server` modes pass, and so
   does `daemon` as a schema generator's word, as in
   `app-server generate-ts --out daemon`); `--remote`,
-  `--remote-auth-token-env`, `--oss` and `--local-provider`. Settings are
+  `--remote-auth-token-env`, `--oss` and `--local-provider`; and `--cloud`
+  with the TUI, `exec`, `resume` or `fork`, which Codex does not take with the
+  `sqlite_home` that the launcher sets. Settings are
   checked by exact key: in `-c`, user and
   system configuration and the `-p` profile file, `model_provider` other than
   `openai`, endpoint or credential keys of `model_providers.openai`,
