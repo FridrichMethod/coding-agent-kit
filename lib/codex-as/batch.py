@@ -29,8 +29,9 @@ def _start(launcher, names, *, quiet):
 
     with ExitStack() as stack:
         for sig in (signal.SIGHUP, signal.SIGINT, signal.SIGTERM, signal.SIGQUIT):
-            previous = signal.signal(sig, cancel)
-            stack.callback(signal.signal, sig, previous)
+            if signal.getsignal(sig) is not signal.SIG_IGN:  # as nohup leaves SIGHUP
+                previous = signal.signal(sig, cancel)
+                stack.callback(signal.signal, sig, previous)
         for name in names:
             if interrupted:
                 break

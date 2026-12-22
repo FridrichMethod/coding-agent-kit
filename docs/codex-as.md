@@ -723,9 +723,11 @@ running `codex ARGS...`. What still differs:
   terminal's Ctrl-C reaches native Codex directly, and forwarding would deliver
   it twice. Send it to the process group instead. Before native Codex starts,
   Ctrl-C cancels the launch. SIGTERM and SIGHUP are forwarded; one that arrives
-  after native Codex exited takes effect once the exit repair is done. When
-  native Codex dies of SIGINT, SIGTERM, SIGHUP, SIGKILL or SIGPIPE, the launcher
-  dies of the same signal; other signals exit with 128 plus the signal number.
+  after native Codex exited takes effect once the exit repair is done. A signal
+  that the caller ignores, as `nohup` does with SIGHUP, stays ignored and is not
+  forwarded. When native Codex dies of SIGINT, SIGTERM, SIGHUP, SIGKILL or
+  SIGPIPE, the launcher dies of the same signal; other signals exit with 128
+  plus the signal number.
 - Codex's own hint at exit, `To continue this session, run: codex resume ID`,
   names plain `codex`; continue the session with `codex-as NAME resume ID`.
 - A logout inside Codex (`/logout`) is native and revokes the account's tokens

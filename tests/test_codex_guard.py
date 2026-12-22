@@ -68,6 +68,14 @@ settings = load("codex_guard_config", "lib/coding-agent-kit/config.py")
 launch = load("codex_guard_launch", "lib/codex-as/launch.py")
 
 
+def setUpModule():
+    """A suite started by nohup or as a background job inherits ignored signals, which codex-as leaves ignored.
+    With a handler that does nothing they still cannot end the suite, and its children start with the default."""
+    for signum in (signal.SIGHUP, signal.SIGINT, signal.SIGQUIT):
+        if signal.getsignal(signum) is signal.SIG_IGN:
+            signal.signal(signum, lambda *_: None)
+
+
 class Fixture(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory(prefix="codex-guard-test-")

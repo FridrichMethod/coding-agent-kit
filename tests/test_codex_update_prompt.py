@@ -16,6 +16,9 @@ from unittest.mock import patch
 import test_codex_guard as fixture
 
 
+setUpModule = fixture.setUpModule
+
+
 FAKE = r'''
 import json, os, sys
 from pathlib import Path

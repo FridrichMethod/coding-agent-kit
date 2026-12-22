@@ -17,6 +17,14 @@ SOURCE = Path(__file__).resolve().parents[1] / "lib/codex-as/batch.py"
 reconcile = runpy.run_path(str(SOURCE))["reconcile"]
 
 
+def setUpModule():
+    """A suite started by nohup or as a background job inherits ignored signals, which codex-as leaves ignored.
+    With a handler that does nothing they still cannot end the suite, and its children start with the default."""
+    for signum in (signal.SIGHUP, signal.SIGINT, signal.SIGQUIT):
+        if signal.getsignal(signum) is signal.SIG_IGN:
+            signal.signal(signum, lambda *_: None)
+
+
 def plan(**rows):
     return {name: {"state": state, "next_at": at} for name, (state, at) in rows.items()}
 
@@ -115,20 +123,24 @@ touch "$HOME/ready-$3"
 while :; do sleep 0.03; done
 """)
         self.launcher.chmod(0o700)
-        script = """import runpy, sys
+        script = """import runpy, signal, sys
+if sys.argv[3:]:
+    signal.signal(signal.SIGHUP, signal.SIG_IGN)
 reconcile = runpy.run_path(sys.argv[1])["reconcile"]
 reconcile(lambda: {n: {"state": "due", "next_at": 1} for n in ("a", "b")}, sys.argv[2], mode="--now")
 """
         home = self.launcher.parent
-        for signum in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
-            with self.subTest(signum=signum), subprocess.Popen(
-                    [sys.executable, "-I", "-B", "-S", "-c", script, SOURCE, self.launcher],
+        for signum, nohup in ((signal.SIGTERM, []), (signal.SIGINT, []), (signal.SIGHUP, []), (signal.SIGTERM, ["nohup"])):
+            with self.subTest(signum=signum, nohup=nohup), subprocess.Popen(
+                    [sys.executable, "-I", "-B", "-S", "-c", script, SOURCE, self.launcher, *nohup],
                     cwd=home, env=self.env, start_new_session=True, stdin=subprocess.DEVNULL) as run:
                 try:
                     limit = time.monotonic() + 10
                     while len(list(home.glob("ready-*"))) < 2 and run.poll() is None and time.monotonic() < limit:
                         time.sleep(0.01)
                     self.assertEqual(len(list(home.glob("ready-*"))), 2)
+                    if nohup:
+                        run.send_signal(signal.SIGHUP)  # changes nothing: the exit is the other signal's
                     run.send_signal(signum)
                     self.assertEqual(run.wait(timeout=5), 128 + signum)
                     self.assertEqual(len(list(home.glob("done-*"))), 2)

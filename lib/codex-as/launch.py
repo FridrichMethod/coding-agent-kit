@@ -169,7 +169,9 @@ class Supervision:
 
     def __enter__(self):
         for signum in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP, signal.SIGQUIT):
-            self.previous[signum] = signal.signal(signum, self.forward)
+            # One that the caller ignores, as nohup does with SIGHUP, stays ignored and is not forwarded.
+            if signal.getsignal(signum) is not signal.SIG_IGN:
+                self.previous[signum] = signal.signal(signum, self.forward)
         SUPERVISION.append(self)
         return self
 

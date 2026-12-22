@@ -124,6 +124,14 @@ def login(user, workspace):
                        'refresh_token': 'fixture-refresh', 'account_id': workspace}}
 
 
+def setUpModule():
+    """A suite started by nohup or as a background job inherits ignored signals, which codex-as leaves ignored.
+    With a handler that does nothing they still cannot end the suite, and its children start with the default."""
+    for signum in (signal.SIGHUP, signal.SIGINT, signal.SIGQUIT):
+        if signal.getsignal(signum) is signal.SIG_IGN:
+            signal.signal(signum, lambda *_: None)
+
+
 class HandoffDaemon:
     """Small local protocol peer; writer locks and archive moves are real."""
 
@@ -1529,6 +1537,17 @@ class CodexAs(unittest.TestCase):
         process, child_pid, _, _ = self.start_held("A", "killed")
         os.kill(child_pid, signal.SIGKILL)  # only this test's fabricated child
         self.assertEqual(process.wait(timeout=8), -signal.SIGKILL)
+
+    def test_a_hangup_that_the_caller_ignores_ends_neither_the_launcher_nor_codex(self):
+        previous = signal.signal(signal.SIGHUP, signal.SIG_IGN)  # as nohup starts codex-as
+        try:
+            process, child_pid, gate, _ = self.start_held("A", "nohup")
+        finally:
+            signal.signal(signal.SIGHUP, previous)
+        for pid in (process.pid, child_pid):  # as the kernel sends it to the terminal's foreground group
+            os.kill(pid, signal.SIGHUP)
+        gate.write_text("release")
+        self.assertEqual(process.wait(timeout=8), 0)
 
     def test_suspended_client_still_prevents_repair(self):
         process, child_pid, gate, _ = self.start_held("A", "suspended")
