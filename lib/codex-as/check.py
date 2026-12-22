@@ -595,11 +595,11 @@ class Terminal:
         os.close(self.fd)
 
 
-def terminal():
+def terminal(refusal="an interactive controlling terminal is required to confirm a takeover."):
     try:
         return Terminal()
     except OSError:
-        fail("an interactive controlling terminal is required to confirm a new login or a takeover.")
+        fail(refusal)
 
 
 def confirm(tty, text):

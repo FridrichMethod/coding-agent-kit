@@ -105,7 +105,7 @@ def enroll(layout, codex):
     if os.path.lexists(layout.target):
         guard.credential(layout.target)
         return
-    tty = guard.terminal()
+    tty = guard.terminal(f"no account {layout.name}; an interactive controlling terminal is required to log in and save it.")
     try:
         tty.write("Existing accounts: " + (", ".join(guard.accounts(layout.secrets)) or "(none)") + "\n")
         guard.confirm(tty, f"Account {layout.name} does not exist. Login and save a new account?")

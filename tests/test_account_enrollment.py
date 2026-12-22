@@ -316,11 +316,27 @@ os.execv(sys.argv[2], sys.argv[2:])
     def test_missing_without_tty_and_help_do_not_login(self):
         for shell in SHELLS:
             result = self.run_as(shell, ['work'])
-            self.assertNotEqual(result.returncode, 0)
-            self.assertIn('terminal', result.stderr.lower())
+            self.assertEqual((result.returncode, result.stderr),
+                             (1, 'codex-as: no account work; an interactive controlling terminal is required to log in '
+                                 'and save it.\n'))
             result = self.run_as(shell, ['work', '--help'])
             self.assertEqual(result.returncode, 0, result.stderr)
         self.assertFalse((self.secret / 'codex-work.json').exists())
+
+    def test_claude_without_a_terminal_names_the_missing_account_or_label(self):
+        def refused(*args):
+            result = subprocess.run([self.command_bin / 'claude-as', *args], cwd=self.cwd, env=self.env, text=True,
+                                    stdin=subprocess.DEVNULL, capture_output=True, start_new_session=True, timeout=10)
+            self.assertEqual((result.returncode, result.stdout), (1, ''))
+            return result.stderr
+
+        self.assertEqual(refused('work'), 'claude-as: no account work; an interactive controlling terminal is required '
+                                          'to log in and save it.\n')
+        (self.secret / 'claude-work').write_text(CLAUDE_TOKEN + '\n')
+        (self.secret / 'claude-work').chmod(0o600)
+        self.assertEqual(refused('--label', 'work'), 'claude-as: an interactive controlling terminal is required to ask '
+                                                     'for a label; without one, give it after NAME.\n')
+        self.assertFalse(self.record.exists())
 
     def test_claude_enroll_capture_and_continue_without_token_output(self):
         code, out, err, tty = self.terminal(['work', '-p', 'setup-token "quoted"'],

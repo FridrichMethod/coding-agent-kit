@@ -267,11 +267,11 @@ def accounts(root, config):
 
 
 class Terminal:
-    def __init__(self):
+    def __init__(self, refusal):
         try:
             self.fd = os.open("/dev/tty", os.O_RDWR)
         except OSError:
-            fail("an interactive controlling terminal is required to confirm a new login.")
+            fail(refusal)
 
     def fileno(self):
         return self.fd
@@ -961,7 +961,7 @@ def set_label(config, metadata, args):
     if len(args) == 2:
         label = args[1].strip()
     else:
-        tty = Terminal()
+        tty = Terminal("an interactive controlling terminal is required to ask for a label; without one, give it after NAME.")
         try:
             tty.write(f"Label for account {name} (empty clears it): ")
             label = tty.read().strip()
@@ -1127,7 +1127,7 @@ def main():
         if not missing and target.name not in names and target.name.lower() in map(str.lower, names):
             fail(f"no account {account}; a saved account differs from it only in case (claude-as --list).")
     if missing:
-        tty = Terminal()
+        tty = Terminal(f"no account {account}; an interactive controlling terminal is required to log in and save it.")
         try:
             tty.write("Existing accounts: " + (", ".join(accounts(secret, config)) or "(none)") + "\n")
             tty.confirm(f"Account {account} does not exist. Login and save a new account?")
