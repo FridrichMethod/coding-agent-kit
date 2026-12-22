@@ -12,6 +12,7 @@ import shlex
 import shutil
 import stat
 import sys
+import tomllib
 import uuid
 
 
@@ -21,13 +22,6 @@ def styled(text, style, fd):
     enabled = (not os.environ.get("NO_COLOR") and os.environ.get("TERM") != "dumb"
                and (mode == "always" or (mode != "never" and os.isatty(fd))))
     return f"\033[{style}m{text}\033[0m" if enabled and text.strip() else text
-
-
-try:
-    import tomllib
-except ImportError:
-    print(styled("codex-as: Python 3.11+ is required (no dependencies installed).", "31", 2), file=sys.stderr)
-    sys.exit(1)
 
 
 def fail(message):

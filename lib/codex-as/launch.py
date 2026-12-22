@@ -10,6 +10,12 @@ rollout the hooks named shows a turn, by creator and time when none does but a
 hook ran, else nothing) and a check that Codex ran the hooks.
 """
 
+import sys
+
+# Before any other import, which an older Python may lack, and in a file whose grammar Python 3.6 reads.
+if sys.version_info < (3, 11):
+    sys.exit("codex-as: Python 3.11+ is required (no dependencies installed).")
+
 from contextlib import closing, nullcontext
 import hashlib
 import importlib.util
@@ -21,7 +27,6 @@ import select
 import signal
 import stat
 import subprocess
-import sys
 import tempfile
 import termios
 import time
@@ -41,7 +46,7 @@ def load_module(name, path, **dependencies):
 
 
 try:
-    guard = load_module("check", "codex-as/check.py")  # ends the run first on Python before 3.11
+    guard = load_module("check", "codex-as/check.py")
     storage = load_module("layout", "codex-as/layout.py")
     handoff = load_module("handoff", "codex-as/handoff.py")
     usage = load_module("usage", "codex-as/usage.py")
@@ -220,7 +225,8 @@ def check_version(codex, *, unattended):
         try:
             output, _ = child.communicate(timeout=PROBE_TIMEOUT)
             # Even a wrapper that catches the signal and prints a valid version must not start a request.
-            if signum := SUPERVISION[-1].interrupted:
+            signum = SUPERVISION[-1].interrupted
+            if signum:
                 return -signum, None
             if not child.returncode:
                 guard.codex_version(output.decode())
@@ -693,7 +699,9 @@ def run_threads(root, plan, owner, begun, ended, alone):
     if resumes and not named and not either:
         maybe.update(untold)  # exec resume's own session is not found: one written without a turn may be it
     # A /cd fork goes where the session it names went, along a chain; any other session elsewhere is MAYBE.
-    while follow := [item for item in moved if item[0] in sure or item[0] in maybe]:
+    follow = moved
+    while follow:
+        follow = [item for item in moved if item[0] in sure or item[0] in maybe]
         for item in follow:
             moved.remove(item)
             (sure if item[0] in sure else maybe).setdefault(item[1], []).append(item[2])
@@ -940,7 +948,8 @@ def main(args):
         if text:
             print(text)
         return 0
-    if args and args[0] not in OPTIONS and PLAIN.fullmatch(args[0]) and (word := shown(args[0])):
+    word = shown(args[0]) if args and args[0] not in OPTIONS and PLAIN.fullmatch(args[0]) else None
+    if word:
         guard.fail(f"{word} is not a codex-as option; native options go after NAME (codex-as NAME {word} ...)")
     return launch_account(config, args, reserves)
 

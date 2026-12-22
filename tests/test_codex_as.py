@@ -1,5 +1,6 @@
 """Isolated HOME, fabricated JSON and fake executable; never runs real Codex."""
 
+import ast
 import base64
 import contextlib
 import fcntl
@@ -2225,6 +2226,26 @@ class CodexAs(unittest.TestCase):
         result = self.run_as(SHELLS[0], ["--reserve", "10", "A"])
         self.assertEqual((result.returncode, result.stderr), (2, "codex-as: --reserve is not a codex-as option; native "
                                                                  "options go after NAME (codex-as NAME --reserve ...)\n"))
+
+    def test_an_old_python_reaches_the_version_check_before_any_other_import(self):
+        launcher = self.install / "launch.py"
+        ast.parse(launcher.read_text(), feature_version=(3, 6))  # its whole grammar, or the check never runs
+        old = """import builtins, sys
+with open(sys.argv[1]) as stream:
+    code = compile(stream.read(), sys.argv[1], "exec")
+sys.version_info = (3, 6, 15)
+load = builtins.__import__
+def only_sys(name, *rest):
+    if name != "sys":
+        raise ImportError(name)
+    return load(name, *rest)
+builtins.__import__ = only_sys
+exec(code, {"__name__": "__main__", "__file__": sys.argv[1]})
+"""
+        result = subprocess.run([sys.executable, "-I", "-B", "-S", "-c", old, launcher, "A"], env=self.env, text=True,
+                                capture_output=True, timeout=10)
+        self.assertEqual((result.returncode, result.stdout, result.stderr),
+                         (1, "", "codex-as: Python 3.11+ is required (no dependencies installed).\n"))
 
     def test_a_descriptor_that_an_argument_names_reaches_codex(self):
         """As --output-schema <(command) passes one."""
