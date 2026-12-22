@@ -263,10 +263,10 @@ the location rules give it and on its resolved path (after symlinks):
 Limits: the private-group rule sees only the accounts the host can list
 (`getent passwd`), so users of a directory service that does not enumerate
 (sssd or LDAP with enumeration off, the default) are not seen. A run lists
-them at most once, and only when a group-writable file or directory is in
-your login group. ACLs on macOS (`chmod +a`) are not checked, nor NFSv4
-grants that the mode bits do not show. Only the path as given and the
-resolved path are checked, not intermediate symlinks or their directories.
+them only when a group-writable file or directory is in your login group.
+ACLs on macOS (`chmod +a`) are not checked, nor NFSv4 grants that the mode
+bits do not show. Only the path as given and the resolved path are checked,
+not intermediate symlinks or their directories.
 
 On an NFSv4 mount, the Linux client reports an ACL on every file and
 directory of a server that supports ACLs, whatever their mode. There every
