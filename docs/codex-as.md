@@ -313,8 +313,10 @@ modification time becomes the takeover time; runtime execution and hook effects
 cannot be rolled back. The session UUID
 and saved history remain available. Native writer locks still prevent a second
 writer if shutdown is delayed or another client resumes the thread concurrently,
-for example a Desktop that reopens the session right after the unarchive; native
-Codex then shows its conflict screen. The lock probe briefly holds a free writer
+for example a Desktop that reopens the session right after the unarchive. After
+five seconds `resume UUID` then stops and asks for a retry, which takes a
+reopened session over again; the picker and `--last` warn and launch, and native
+Codex shows its conflict screen. The lock probe briefly holds a free writer
 lock, so a native client opening it at that instant also sees the conflict screen.
 
 Before archive, a 0600 recovery journal is written and synced, including its
@@ -328,13 +330,16 @@ over as usual, and the picker and `--last` take it over only by their own
 rules; fork and exec resume never take over. A journal that does not parse was torn
 before its archive started, so it is removed, even without a running daemon.
 Root unarchive serializes behind any preceding native archive before descendant
-visibility is restored. An explicit UUID, and `--last` for the session it
-opens, do not launch the account backend while that session's recovery remains
-incomplete, because native Codex would open it archived or open another one;
-the picker warns and launches. Both point to the preserved records in
-`<codex_home>/accounts/.locks` when the daemon is not running. `--last` chooses its session after recovering the others, since
-a restored session becomes the newest. Keep the journal until the helper
-removes it. Declining the confirmation leaves session state untouched.
+visibility is restored. An explicit UUID does not launch the account backend
+while that session's recovery remains incomplete, because native Codex would
+open it archived. `--last` also stops when its own takeover ends that way; the
+same command then finishes the recovery and opens that session. If the recovery
+fails again or the daemon is not running, that retry only warns and launches, as
+the picker does, and native Codex may open another session; `resume UUID` keeps
+to the right one. The messages point to the preserved records in
+`<codex_home>/accounts/.locks`. `--last` chooses its session after recovering
+the others, since a restored session becomes the newest. Keep the journal until
+the helper removes it. Declining the confirmation leaves session state untouched.
 
 This flow accepts root daemons at 0.161.0 or newer; it needs a controlling
 terminal only to confirm a session that may be running. It verifies the private
