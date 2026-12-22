@@ -1122,6 +1122,10 @@ def main():
             except OSError as error:
                 fail(f"{target}: the new token could not be saved ({error.strerror or error}).")
             tty.write(f"Credentials saved for account {account}.\n", "32")
+            try:  # best effort: what an earlier login of this name used is not this login's usage
+                (metadata.directory(config) / f"claude-{account}.usage.json").unlink(missing_ok=True)
+            except (OSError, ValueError):
+                pass
             if label:
                 save_label(config, metadata, account, label)
         finally:

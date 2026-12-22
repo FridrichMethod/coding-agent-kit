@@ -700,6 +700,19 @@ os.execv(sys.argv[2], sys.argv[2:])
         self.assertFalse((self.state / 'claude-work.json').exists(), 'a label was saved without a token')
         self.assertFalse(self.record.exists(), 'Claude started without a saved token')
 
+    def test_claude_enrolment_drops_the_usage_of_an_earlier_login_and_keeps_its_label(self):
+        self.state.mkdir(parents=True, mode=0o700)
+        usage, label = self.state / 'claude-work.usage.json', self.state / 'claude-work.json'
+        other = self.state / 'claude-other.usage.json'
+        for path in (usage, other):
+            path.write_text('{}\n')
+        label.write_text('{"label": "Work"}\n')
+        code, _, _, _ = self.terminal(['work'], [('[y/N]', 'n')], tool='claude-as')
+        self.assertEqual((code, usage.exists()), (1, True), 'a declined enrolment dropped the usage')
+        code, _, err, _ = self.terminal(['work'], [('[y/N]', 'y'), (LABEL_PROMPT, '')], tool='claude-as')
+        self.assertEqual((code, usage.exists()), (0, False), err)
+        self.assertEqual((label.read_text(), other.read_text()), ('{"label": "Work"}\n', '{}\n'))
+
     def test_claude_ignores_and_keeps_a_native_login_layout(self):
         """<secrets_dir>/native-claude-accounts is no part of the kit: its names are neither listed, labelled
         nor described, such a name is a missing account that claude-as offers to enroll, and the
