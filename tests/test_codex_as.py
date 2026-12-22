@@ -63,7 +63,8 @@ auth = account_home / "auth.json"
 mode = os.environ.get("FAKE_MODE", "normal")
 record = {"args": args, "cwd": os.getcwd(), "stdin": sys.stdin.read(),
           "codex_home": str(account_home), "sqlite_home": os.environ.get("CODEX_SQLITE_HOME"),
-          "tty": [os.isatty(n) for n in (0, 1, 2)], "umask": os.umask(0o077)}
+          "tty": [os.isatty(n) for n in (0, 1, 2)], "umask": os.umask(0o077),
+          "descriptors": [open(name).read() for name in args if name.startswith("/dev/fd/")]}
 pathlib.Path(os.environ["FAKE_RECORD"]).write_text(json.dumps(record))
 if mode in ("refresh", "rename", "diverged"):
     canonical = auth.resolve()
@@ -2224,6 +2225,12 @@ class CodexAs(unittest.TestCase):
         result = self.run_as(SHELLS[0], ["--reserve", "10", "A"])
         self.assertEqual((result.returncode, result.stderr), (2, "codex-as: --reserve is not a codex-as option; native "
                                                                  "options go after NAME (codex-as NAME --reserve ...)\n"))
+
+    def test_a_descriptor_that_an_argument_names_reaches_codex(self):
+        """As --output-schema <(command) passes one."""
+        result = self.run_as(SHELLS[0], ["A", "exec", "--output-schema", "/dev/fd/9", "prompt"], setup="exec 9<<<schema; ")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(self.record.read_text())["descriptors"], ["schema\n"])
 
     def test_tty_fds_are_preserved(self):
         for shell in SHELLS:

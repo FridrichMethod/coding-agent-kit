@@ -189,13 +189,18 @@ REQUEST_TIMEOUT = 120
 
 
 def spawn(command, env, fd=None, *, unattended=False, stdout=subprocess.DEVNULL, cwd=None):
-    """Unattended children get their own process group so signals and deadlines cover native wrappers too."""
-    options = {}
+    """Unattended children get their own process group so signals and deadlines cover native wrappers too.
+    The others also keep the caller's descriptors, as from a shell: an argument may name one (<(...))."""
     if unattended:
-        options = dict(stdin=subprocess.DEVNULL, stdout=stdout, stderr=subprocess.DEVNULL, process_group=0)
+        options = dict(stdin=subprocess.DEVNULL, stdout=stdout, stderr=subprocess.DEVNULL, process_group=0,
+                       pass_fds=() if fd is None else (fd,))
+    else:
+        options = dict(close_fds=False)
+        if fd is not None:
+            os.set_inheritable(fd, True)
     for supervision in SUPERVISION:
         supervision.child = None  # queue signals during exec startup even after a completed version probe
-    child = subprocess.Popen(command, env=env, cwd=cwd, pass_fds=() if fd is None else (fd,), umask=CALLER_UMASK, **options)
+    child = subprocess.Popen(command, env=env, cwd=cwd, umask=CALLER_UMASK, **options)
     for supervision in SUPERVISION:
         supervision.separate_group = unattended
         supervision.child = child
