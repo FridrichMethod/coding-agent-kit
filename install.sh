@@ -481,6 +481,12 @@ managed_main() {
     fi
     need git
     need tar
+    # git must not find a repository of the caller, through the working
+    # directory or through what a Git hook exports; a relative URL stays valid.
+    unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
+    url=${CODING_AGENT_KIT_REPO_URL-}
+    case ${url%%/*} in '' | -* | *:*) ;; *) export CODING_AGENT_KIT_REPO_URL="$PWD/$url" ;; esac
+    cd /
     # ssh gives up on a host that does not answer, unless git is told how to run ssh.
     if [ -z "${GIT_SSH_COMMAND-}${GIT_SSH-}" ] && ! git config --get core.sshCommand >/dev/null 2>&1 </dev/null 9>&-; then
         GIT_SSH_COMMAND='ssh -o BatchMode=yes -o ConnectTimeout=30 -o ServerAliveInterval=15 -o ServerAliveCountMax=4'

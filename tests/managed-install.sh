@@ -791,6 +791,21 @@ rm "$M/.lock.d"
 boot nolock-main /bin/sh PATH="$H/.local/bin:$NOLOCK" -- --managed --channel main
 [[ "$rc" == 0 && ! -e "$M/.lock.d" && "$(cat "$M/channel")" == main ]] || die 'main lock hand-over'
 
+printf '==> git never uses the repository around the caller or an inherited GIT_DIR; a relative URL works\n'
+home caller
+boot caller /bin/sh -- --channel 0.6
+CALLER="$TMP/caller"
+fixture_git init -q "$CALLER"
+fixture_git -C "$CALLER" config "url.file://$TMP/missing/.insteadOf" "file://$TMP/"
+release v0.6.7
+run caller-git GIT_DIR="$CALLER/.git" sh -c 'cd "$1" && exec "$2" --update' sh "$CALLER" "$M/current/install.sh"
+expect caller-git 0 'coding-agent-kit: switched from v0.6.6 to v0.6.7 (channel 0.6).'
+release v0.6.8
+run caller-relative GIT_DIR="$CALLER/.git" CODING_AGENT_KIT_REPO_URL=../remote.git \
+    sh -c 'cd "$1" && exec "$2" --update' sh "$CALLER" "$M/current/install.sh"
+expect caller-relative 0 'coding-agent-kit: switched from v0.6.7 to v0.6.8 (channel 0.6).'
+[[ -z "$(fixture_git -C "$CALLER" tag)" ]] || die 'an update wrote its tags into the repository of the caller'
+
 [[ -z "$(ls -A "$WORK")" ]] || die 'a run wrote into its working directory'
 if grep -rl -e fabricated-access "$OUT"; then
     die 'an output above contains a fabricated token'
