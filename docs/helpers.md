@@ -77,9 +77,11 @@ events and notification types produce nothing.
 A local `PreToolUse` helper does the common bypass checks of
 `block-no-verify@1.1.2` in process, without npm startup or downloads: it
 blocks the usual `--no-verify`, commit `-n`, and `-c core.hooksPath=...`
-forms. This is a conservative text check, not a shell parser; quoted text can
-trigger it, and indirect bypasses are outside its scope. Successful checks do
-not grant permission or skip the classifier.
+forms. A `-n` counts only among the arguments of `git commit` itself, so the
+one of `git commit -m x | tail -n 20` passes. This is a conservative text
+check, not a shell parser; quoted text can trigger it, and indirect bypasses
+are outside its scope. Successful checks do not grant permission or skip the
+classifier.
 
 ## Wiring the helpers
 

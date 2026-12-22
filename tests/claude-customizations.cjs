@@ -242,6 +242,13 @@ test('Git guard preserves common bypass blocks without running submitted command
     '"C:\\Program Files\\Git\\cmd\\git.EXE" commit -n',
     'git status && git commit --no-verify', 'git status; git push --no-verify',
     'sh -c "git commit --no-verify"',
+    // Quoted text, a line continuation and a redirection do not end a command.
+    'git commit -m "a; b" -n', "git commit -m 'a | b' -n", 'git commit -m "line one\nline two" -n',
+    'git commit \\\n  -m x \\\n  -n', 'git commit -m x 2>&1 -n', "git commit -m don\\'t -n",
+    'git commit -m x -n | tail -n 3', 'git commit -m x && git commit -n --amend',
+    // Quotes that cannot be paired, and command substitutions: the whole rest counts.
+    "bash -c 'git add . && git commit -n -m x'", 'bash -c "git commit -m \\"a; b\\" -n -q"',
+    'git commit -m "$(cat <<\'EOF\'\n5" wide\nEOF\n)" -n', 'git commit -m $(date; id) -n',
   ]) assert.ok(bypassReason(command), command);
 
   const blocked = run('check-git-hooks.cjs', { tool_input: { command: 'git commit --no-verify' } });
@@ -256,6 +263,11 @@ test('Git guard permits ordinary commands and non-bypass -n flags', () => {
     'git status', 'printf hello', 'git log -n 5',
     'rg -- --no-verify README.md', 'widget commit --no-verify',
     '# git commit --no-verify\nprintf hello',
+    // The -n of another command, before or after a commit.
+    "git commit -m 'fix: x' 2>&1 | tail -n 20", 'git add -A && git commit -m x && git log --oneline -n 3',
+    "sed -n '1,20p' f; git commit -m x", 'if [ -n "$x" ]; then git commit -m "$x"; fi',
+    'git commit -m x\necho -n done', 'git status && grep -n commit README.md',
+    'git commit -m "$(cat <<\'EOF\'\nfix: x\n\nbody; it\'s 5" of "a; b"\nEOF\n)" && git log -n 1',
   ]) assert.equal(bypassReason(command), '', command);
   const permitted = run('check-git-hooks.cjs', { tool_input: { command: 'git status' } });
   assert.equal(permitted.status, 0);
