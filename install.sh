@@ -660,7 +660,7 @@ main() {
             ;;
     esac
     if [ "$managed" = 1 ] || [ -n "$release" ] || [ -z "$root" ] ||
-        { [ ! -f "$root/install.sh" ] && [ ! -f "$root/bin/codex-as" ]; }; then
+        { [ ! -f "$root/completions/bash/codex-as" ] && [ ! -f "$root/bin/codex-as" ]; }; then
         managed_main
     else
         checkout_main

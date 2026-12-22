@@ -469,6 +469,16 @@ expect purge 0 "removed $M"
 logged 'v0.6.5 --managed --uninstall --purge'
 [[ ! -e "$M" && -z "$(links "$H/.local")" ]] || die '--purge left the managed root or a link'
 
+printf '==> a downloaded install.sh with no checkout next to it is the bootstrap too\n'
+home download
+mkdir "$H/completions" # not the kit's
+cp "$ROOT/install.sh" "$H/install.sh"
+run download sh "$H/install.sh"
+expect download 0 "$(installed v0.7.0)"
+run download-uninstall sh "$H/install.sh" --uninstall
+[[ "$rc" == 0 && -z "$(links "$H/.local")" ]] || die 'a downloaded install.sh --uninstall left the managed links'
+: >"$LOG"
+
 printf '==> the default channel is the newest release'"'"'s; a remembered one stays\n'
 home default
 boot default /bin/sh
