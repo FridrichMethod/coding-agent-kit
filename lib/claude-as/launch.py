@@ -585,8 +585,10 @@ def scan(args, form, kit, guarded):
         elif root:
             # Native Commander dispatches the first operand after options,
             # even with --print/--continue or after --. Values remain values.
-            if arg in {"login", "logout", "setup-token", "auth", "remote-control", "rc"}:
+            if arg in {"login", "logout", "setup-token", "auth"}:
                 fail("login/logout/setup-token must not be passed through claude-as.")
+            if arg in {"remote-control", "rc"}:
+                fail(f"claude {arg} needs a full claude.ai login, which an account's setup-token is not; refused.")
             form.operand, form.dashed = arg, not options
             root = False
         elif form.subcommand is None:

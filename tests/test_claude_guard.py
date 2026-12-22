@@ -357,6 +357,15 @@ class EveryLaunch(Fixture):
         with unittest.mock.patch.object(Path, "iterdir", return_value=iter(entries)):
             self.assertEqual(launch.accounts(secrets, None), ["work"])
 
+    def test_remote_control_is_refused_for_its_login(self):
+        for args in (["remote-control"], ["rc"], ["--model", "x", "rc"]):
+            for flags in (["--reserve-5h", "10"], []):
+                with self.subTest(args=args, flags=flags):
+                    self.assertEqual(self.run_launcher([*flags, "work", *args], tty=False),
+                                     (1, "", f"claude-as: claude {args[-1]} needs a full claude.ai login, which an "
+                                             "account's setup-token is not; refused.\n"))
+        self.assertEqual(self.records(), [])
+
     @unittest.skipIf(os.geteuid() == 0, "root reads every file")
     def test_project_settings_that_permissions_deny_count_as_absent(self):
         """Work below another user's directory, whose private .claude or settings file Claude Code cannot read either:
