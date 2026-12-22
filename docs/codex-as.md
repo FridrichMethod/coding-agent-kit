@@ -221,9 +221,12 @@ First run a [guarded session](account-launchers.md#starting-a-codex-usage-window
 so there is a trusted reading. Stop any external scheduler before enabling.
 
 `--enable` writes user units in `~/.config/systemd/user` and enables
-`coding-agent-kit-codex-windows.path`. At user manager startup the watch
-requests a fresh check. Check `--status` after the initial check finishes.
-Use `journalctl --user -u coding-agent-kit-codex-windows.service` for failures.
+`coding-agent-kit-codex-windows.path`. The directories must be real and
+yours, under the same [group rule](configuration.md#file-permissions) as
+the configuration file's.
+At user manager startup the watch requests a fresh check. Check `--status`
+after the initial check finishes. Use
+`journalctl --user -u coding-agent-kit-codex-windows.service` for failures.
 Rerun `--enable` to request another decision.
 
 The manager holds a single absolute `OnCalendar` date with `AccuracySec=1s`

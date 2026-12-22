@@ -809,7 +809,7 @@ def configuration():
 
 def window_module(name):
     try:
-        return load_module(name, f"codex-as/{name}.py", usage=usage)
+        return load_module(name, f"codex-as/{name}.py", usage=usage, settings=settings)
     except (OSError, ImportError, SyntaxError):
         guard.fail(f"incomplete install at {LIB.parent}")
 

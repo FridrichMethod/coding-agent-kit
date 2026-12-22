@@ -9,8 +9,10 @@ import stat
 import subprocess
 import tempfile
 import time
+from types import ModuleType
 
 
+settings: ModuleType  # Supplied by launch.window_module before loading this file.
 WATCH = "coding-agent-kit-codex-windows.path"
 ALARM = "coding-agent-kit-codex-alarm.timer"
 EVENTS = ".local/state/coding-agent-kit/guard/window-events"
@@ -88,9 +90,12 @@ def control(home, *args):
 
 def directory(path, *, private=False):
     info = path.lstat()
-    if (not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o022
-            or private and stat.S_IMODE(info.st_mode) != 0o700):
-        raise ValueError(f"unsafe directory {path}")
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid():
+        raise ValueError(f"unsafe directory {path}: not a real directory of yours.")
+    if private and stat.S_IMODE(info.st_mode) != 0o700:
+        raise ValueError(f"unsafe directory {path}: its mode must be 0700.")
+    if reason := settings.unsafe(info, path):  # the rule for the configuration file's directories
+        raise ValueError(f"unsafe directory {path}: {reason}")
     return path
 
 

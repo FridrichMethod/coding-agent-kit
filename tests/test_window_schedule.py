@@ -17,6 +17,9 @@ SOURCE = ROOT / "lib/codex-as/schedule.py"
 WATCH = "coding-agent-kit-codex-windows.path"
 ALARM = "coding-agent-kit-codex-alarm.timer"
 NOW = 1_800_000_000
+spec = importlib.util.spec_from_file_location("schedule_settings", ROOT / "lib/coding-agent-kit/config.py")
+settings = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(settings)
 
 
 @unittest.skipIf(os.name == "nt", "Linux user manager")
@@ -36,6 +39,7 @@ class Schedule(unittest.TestCase):
         self.assertTrue(SOURCE.is_file(), "missing window scheduler")
         spec = importlib.util.spec_from_file_location("codex_schedule", SOURCE)
         self.module = importlib.util.module_from_spec(spec)
+        self.module.settings = settings
         spec.loader.exec_module(self.module)
         self.active = False
         self.calls = []
@@ -521,6 +525,22 @@ class Schedule(unittest.TestCase):
         with self.assertRaises(FileNotFoundError):
             self.invoke("--event", plan=unavailable)
         self.assertFalse(self.pending.exists())
+
+    def test_unit_directories_follow_the_group_rule_of_the_configuration_file(self):
+        self.units.mkdir(parents=True)
+        for path in (self.home / ".config", self.units.parent, self.units):
+            path.chmod(0o775)  # what umask 002 makes
+        with patch.object(settings, "private_group", return_value=False), \
+                self.assertRaisesRegex(ValueError, "not your private group"):
+            self.invoke("--enable")
+        with patch.object(settings, "private_group", return_value=True):
+            self.units.chmod(0o777)
+            with self.assertRaisesRegex(ValueError, "writable by other users"):
+                self.invoke("--enable")
+            self.assertFalse(self.active)
+            self.units.chmod(0o775)
+            self.enable()
+        self.assertTrue((self.units / WATCH).is_file())
 
     def test_reject_redirected_event_or_timer_state(self):
         self.events.symlink_to(self.runtime)
