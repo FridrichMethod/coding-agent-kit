@@ -27,11 +27,12 @@ Public API (load this file by path; it is never on sys.path):
         in the same directory, then rename) unless it already holds exactly
         this content; returns whether it wrote.
     clean(value, limit) -> str | None
-        A string with C0, DEL and C1 characters removed and cut to limit, or
-        None for anything else or an empty result.
+        A string with C0, DEL and C1 characters and lone surrogates removed
+        and cut to limit, or None for anything else or an empty result.
     label_problem(text) -> str | None
-        Why TEXT cannot be a label: control characters, more than 100
-        characters, or a Claude token prefix (a pasted token is never stored).
+        Why TEXT cannot be a label: control characters or lone surrogates,
+        more than 100 characters, or a Claude token prefix (a pasted token is
+        never stored).
     info(tool, name, config, now, paint=plain) -> str
         The --info text of NAME for "codex-as" or "claude-as".
         PAINT(text, sgr) styles the heading, missing data and each window's
@@ -39,8 +40,8 @@ Public API (load this file by path; it is never on sys.path):
         leaves the text plain. Only the module's own words are painted.
     labels(tool, names, config) -> list[str]
         "NAME<TAB>LABEL" (the email for Codex, the label for Claude), or a bare
-        NAME, for each name: the --labels lines. Unsafe metadata, or a
-        directory that is the secrets directory, gives bare names.
+        NAME, for each name: the --labels lines. Unsafe or unreadable metadata,
+        or a directory that is the secrets directory, gives bare names.
 
 Files under directory(config), with their writers:
     codex-NAME.json         codex-as: email, plan and the last usage snapshot
@@ -77,7 +78,8 @@ LIMIT = 64 * 1024
 TRIES = 3  # opens of a metadata file that other writers keep replacing while it is read
 PAUSE = 0.002  # seconds before such a file is opened again
 LABEL_LIMIT = 100
-CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f]")
+# C0, DEL, C1 and lone surrogates: Python's form of argument bytes that are not UTF-8, which print() can refuse.
+CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f\ud800-\udfff]")
 WINDOWS = {"codex-as": ("primary", "secondary"), "claude-as": ("five_hour", "seven_day")}
 NAMES = {"five_hour": "5h", "seven_day": "weekly"}
 # --info styles (SGR parameters): the heading cyan like the launchers' own, missing data yellow.
@@ -227,7 +229,7 @@ def clean(value, limit):
 
 def label_problem(text):
     if CONTROL.search(text):
-        return "it contains control characters"
+        return "it contains control characters or bytes that are not UTF-8"
     if "sk-ant-" in text:
         return "it looks like a token"
     if len(text) > LABEL_LIMIT:
@@ -359,7 +361,7 @@ def labels(tool, names, config):
                 label = clean((read(folder / f"codex-{name}.json") or {}).get("email"), 254)
             else:
                 label = clean((read(folder / f"claude-{name}.json") or {}).get("label"), LABEL_LIMIT)
-        except ValueError:
+        except (OSError, ValueError):  # a file that cannot be read costs only its own account the label
             label = None
         result.append(f"{name}\t{label}" if label else name)
     return result

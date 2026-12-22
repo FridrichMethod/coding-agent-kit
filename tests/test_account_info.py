@@ -189,6 +189,8 @@ class Store(unittest.TestCase):
         self.assertIn("longer", accounts.label_problem("x" * 101))
         self.assertIn("control", accounts.label_problem("a\x1b[31mb"))
         self.assertIn("control", accounts.label_problem("a\x85b"))
+        self.assertIn("not UTF-8", accounts.label_problem("caf\udce9"))
+        self.assertIsNone(accounts.label_problem("caf\u00e9 \U0001f600"))
         self.assertIn("token", accounts.label_problem("pasted sk-ant-oat01-abc"))
 
     def test_codex_info_shows_identity_usage_and_age(self):
@@ -292,7 +294,11 @@ class Store(unittest.TestCase):
         self.put("claude-B.json", {"label": "bob"})
         self.assertEqual(accounts.labels("codex-as", ["A", "B", "C"], self.config),
                          ["A\ta@example.comx", "B", "C"])
-        self.assertEqual(accounts.labels("claude-as", ["A", "B"], self.config), ["A", "B\tbob"])
+        # A stored label with a byte that is not UTF-8, and a directory in a file's place: the others keep their lines.
+        self.put("claude-C.json", {"label": "caf\udce9"})
+        (self.dir / "claude-D.json").mkdir()
+        self.assertEqual(accounts.labels("claude-as", ["A", "B", "C", "D"], self.config),
+                         ["A", "B\tbob", "C\tcaf", "D"])
 
 
 
