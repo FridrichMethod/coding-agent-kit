@@ -1174,8 +1174,8 @@ def launch_account(config, args, reserves, attempt=None, *, allow_update=True):
                         guard.fail(f"{directory}: cannot record this launch's usage reserve state "
                                    f"({error.strerror or error}).")
                     if attempt is None:
-                        print(guard.styled("codex-as: " + policy.describe() + "; hooks refuse new prompts and tool calls "
-                                           "at a reserve.", "36", 2), file=sys.stderr)
+                        guard.emit(guard.styled("codex-as: " + policy.describe() + "; hooks refuse new prompts and tool "
+                                                "calls at a reserve.", "36", 2))
                     elif supervision.late:
                         return 1
                     elif not attempt.claim(tag):

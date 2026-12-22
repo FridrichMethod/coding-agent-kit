@@ -3494,6 +3494,22 @@ class GuardedLaunch(unittest.TestCase):
         self.assertNotIn("Traceback", result.stderr)
         self.assertEqual(self.launches(), [], "the launch's state outlived it")
 
+    def test_a_stderr_gone_before_the_launch_line_starts_codex(self):
+        """A stderr that cannot be written when the launch line is printed: a pipe without a reader (a log on a
+        full disk fails the same way) and a closed descriptor lose the line, not the run."""
+        self.trusted()
+        command = [str(self.kit / "bin/codex-as"), "--reserve-5h", "10", "A", "exec", "go"]
+        reader, writer = os.pipe()
+        os.close(reader)
+        self.addCleanup(os.close, writer)
+        for form, argv in (("pipe", command), ("closed", ["sh", "-c", 'exec "$@" 2>&-', "sh", *command])):
+            with self.subTest(form=form):
+                self.record.unlink(missing_ok=True)
+                result = subprocess.run(argv, cwd=self.cwd, env=self.env | {"FAKE_EXIT": "3"}, stdin=subprocess.DEVNULL,
+                                        stdout=subprocess.DEVNULL, stderr=writer, timeout=60)
+                self.assertEqual(result.returncode, 3, "the exit status is Codex's")
+                self.assertTrue(self.record.exists(), "Codex did not start")
+
     def test_a_stderr_gone_after_the_launch_line_loses_only_the_text(self):
         """A stderr whose reader closed while Codex ran (a pipe, or a terminal after a hang-up): the run that
         shows Codex skipped the guard's hooks still removes the marker and the launch's state, and codex-as
