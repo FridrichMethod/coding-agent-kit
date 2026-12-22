@@ -82,6 +82,26 @@ class Schedule(unittest.TestCase):
         self.actions.clear()
         self.calls.clear()
 
+    def test_control_asks_the_user_manager_and_reads_its_answers(self):
+        seen = []
+
+        def run(command, **options):
+            seen.append((command, options["env"]))
+            return subprocess.CompletedProcess(command, self.code, "text\n" if options["stdout"] else None)
+
+        with patch.object(self.module.subprocess, "run", run):
+            for args, code, answer in ((("is-active", "--quiet", WATCH), 0, True), (("is-active", "--quiet", WATCH), 3, False),
+                                       (("is-active", "--quiet", WATCH), 4, False), (("show", ALARM), 0, "text\n"),
+                                       (("restart", ALARM), 0, True)):
+                self.code = code
+                self.assertEqual(self.module.control(self.home, *args), answer, (args, code))
+            for args, self.code in ((("is-active", "--quiet", WATCH), 1), (("restart", ALARM), 3)):
+                with self.assertRaisesRegex(OSError, f"systemctl --user {args[0]} failed"):
+                    self.module.control(self.home, *args)
+        for command, env in seen:
+            self.assertEqual(command[:2], ["/usr/bin/systemctl", "--user"])
+            self.assertEqual((env["XDG_CONFIG_HOME"], env["TZ"], env["LC_ALL"]), (str(self.home / ".config"), "UTC", "C"))
+
     def test_inactive_events_cannot_schedule_or_spend(self):
         self.assertFalse(self.invoke("--event"))
         self.assertNotIn(True, self.actions)
@@ -394,8 +414,8 @@ class Schedule(unittest.TestCase):
         result = subprocess.run([tool, "--user", "--man=no", "--generators=no", "verify", *self.units.iterdir()],
                                 cwd=self.home, env=env, capture_output=True, text=True, timeout=15)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertNotIn("Unknown", result.stderr)
-        self.assertNotIn("Failed to parse", result.stderr)
+        # Only the kit's units: this also reports the host's own, whose sockets fail to parse under a long TMPDIR.
+        self.assertEqual([line for line in result.stderr.splitlines() if line.startswith(f"{self.units}/")], [])
 
     @unittest.skipUnless(sys.platform == "linux", "Linux systemd unit files")
     def test_real_offline_unit_lifecycle_and_start_transaction(self):
@@ -466,8 +486,9 @@ class Schedule(unittest.TestCase):
     def test_a_stale_or_inactive_loaded_timer_is_rearmed_even_when_bytes_match(self):
         self.enable()
         self.invoke("--event")
-        for status in ("SubState=dead\nNeedDaemonReload=no",
-                       "SubState=waiting\nNeedDaemonReload=yes",
+        due = time.strftime("%a %Y-%m-%d %H:%M:%S UTC", time.gmtime(self.next))
+        for status in (f"SubState=dead\nNeedDaemonReload=no\nNextElapseUSecRealtime={due}",
+                       f"SubState=waiting\nNeedDaemonReload=yes\nNextElapseUSecRealtime={due}",
                        "SubState=waiting\nNeedDaemonReload=no\nNextElapseUSecRealtime=Fri 2027-01-15 08:00:00 UTC"):
             self.calls.clear()
 
