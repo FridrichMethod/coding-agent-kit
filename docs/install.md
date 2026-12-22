@@ -142,6 +142,9 @@ The installer links these paths to `current/`, with `DIR` as for a
   another one. After taking the lock, a run removes the temporary links a
   killed run left beside its destinations, and it writes the remembered
   channel and prefix before it renames `current`.
+- To move the links to another `DIR`, run `--uninstall` first, then a run
+  with the new `--prefix`. The new `--prefix` alone leaves the old launcher
+  and zsh links, which a later `--uninstall` does not remove.
 - `--uninstall` removes the managed links and reports any other path it
   keeps, then `~/.claude/coding-agent-kit/` if it is empty; `--purge` also
   removes the managed root.
