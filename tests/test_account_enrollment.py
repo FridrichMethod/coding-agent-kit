@@ -64,7 +64,10 @@ if sys.argv[1:] == ['setup-token']:
     assert os.isatty(0)
     assert os.umask(0o077) == 0o077
     pathlib.Path(os.environ['FAKE_LOGIN_HOME']).write_text(str(dest))
-    print('\x1b]8;id=example;https://claude.com/cai/oauth/authorize?state=fixture\x07Sign in\x1b]8;;\x07', flush=True)
+    url = os.environ.get('CLAUDE_FAKE_URL', 'https://claude.com/cai/oauth/authorize?state=fixture')
+    print(f'\x1b]8;id=example;{url}\x07Sign in\x1b]8;;\x07', flush=True)
+    if 'unknown' in url and not os.isatty(1):
+        time.sleep(30)
     token = os.environ['CLAUDE_FAKE_TOKEN']
     variant = os.environ.get('CLAUDE_VARIANT', 'normal')
     frame = '\x1b[33mYour OAuth token (valid for 1 year):\x1b[0m\n\n' + token + '\n\nStore this token securely. You won\'t be able to see it again.\n'
@@ -449,9 +452,31 @@ os.execv(sys.argv[2], sys.argv[2:])
         cache.write_text('{}')
         code, _, err, _ = self.terminal(['work'], [('[y/N]', 'y'), (LABEL_PROMPT, ''), ('[y/N]', 'y'),
                                                   ('input hidden', CLAUDE_TOKEN)],
-                                       {'CLAUDE_FAKE_VERSION': '99.0.0'}, tool='claude-as')
+                                       {'CLAUDE_FAKE_VERSION': '2.1.295 (Claude Code)'}, tool='claude-as')
         self.assertEqual(code, 0, err)
         self.assertTrue((self.secret / 'claude-work').read_text().strip() == CLAUDE_TOKEN)
+
+    def test_claude_capture_takes_newer_releases_and_leaves_an_unknown_url_to_the_manual_way(self):
+        url = 'https://claude.ai/oauth/authorize?fixture'
+        code, _, err, tty = self.terminal(['work'], [('[y/N]', 'y'), (LABEL_PROMPT, '')],
+                                          {'CLAUDE_FAKE_VERSION': '2.1.355 (Claude Code)', 'CLAUDE_FAKE_URL': url}, tool='claude-as')
+        self.assertEqual(code, 0, err)
+        self.assertIn(url, tty)
+        self.assertNotIn(CLAUDE_TOKEN, tty)
+        self.assertEqual((self.secret / 'claude-work').read_text().strip(), CLAUDE_TOKEN)
+        (self.secret / 'claude-work').unlink()
+        launcher = self.home / '.local/lib/claude-as/launch.py'
+        text = launcher.read_text()
+        self.assertEqual(text.count('URL_TIMEOUT = 60 '), 1)
+        launcher.write_text(text.replace('URL_TIMEOUT = 60 ', 'URL_TIMEOUT = 1 '))
+        for given in ({'CLAUDE_FAKE_URL': 'https://unknown.example/login'}, {'CLAUDE_FAKE_VERSION': 'no version'}):
+            with self.subTest(given=given):
+                code, _, err, tty = self.terminal(['work'], [('[y/N]', 'y'), (LABEL_PROMPT, ''), ('[y/N]', 'y'),
+                                                             ('input hidden', CLAUDE_TOKEN)], given, tool='claude-as')
+                self.assertEqual(code, 0, err)
+                self.assertNotIn('Authorize using', tty)
+                self.assertEqual((self.secret / 'claude-work').read_text().strip(), CLAUDE_TOKEN)
+                (self.secret / 'claude-work').unlink()
 
     def test_completion_lists_safe_names_without_opening_secrets_or_cli(self):
         (self.secret / 'claude-good').write_text('not a token')
@@ -487,6 +512,26 @@ os.execv(sys.argv[2], sys.argv[2:])
         self.assertEqual(tty.getvalue(), '')
         capture.feed(b'te=fixture\n\n')
         self.assertIn('?state=fixture', tty.getvalue())
+        for url in ('https://claude.ai/login', 'https://claude.ai.example/oauth/authorize', 'http://claude.ai/oauth/authorize'):
+            capture.feed(url.encode() + b'\n\n')
+        self.assertEqual(tty.getvalue().count('Authorize using'), 1)
+
+    def test_capture_shows_each_new_notice_of_the_hidden_screen_once(self):
+        spec = importlib.util.spec_from_file_location('claude_capture', ROOT / 'lib/claude-as/launch.py')
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        tty = StringIO()
+        capture = module.Capture(tty)
+        retry, partial = module.NOTICES.values()
+        # Claude Code 2.1.355 draws the screen again for each key and each step of its spinner.
+        for screen, shown in (('Paste code here if prompted', ''), ("That doesn't look like the full code.", partial),
+                              ('Paste code here if prompted', ''), ("That doesn't look like the full code.", partial),
+                              ('Finishing sign-in', ''), ("That code wasn't accepted. Press Enter to retry", retry),
+                              ('Retrying sign-in', ''), ("That code wasn't accepted. Press Enter to retry", retry)):
+            tty.truncate(0), tty.seek(0)
+            capture.feed(f'Welcome to Claude Code v2.1.355\n\n {screen}'.encode())
+            capture.feed(b'\n')
+            self.assertEqual(tty.getvalue(), shown)
 
     def test_codex_import_preserves_crlf_and_unknown_fields_byte_for_byte(self):
         self.seed.write_bytes(self.seed.read_bytes().replace(b', ', b',\r\n'))

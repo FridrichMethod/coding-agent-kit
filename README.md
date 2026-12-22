@@ -75,7 +75,7 @@ flowchart LR
 | System | Linux or macOS; WSL counts as Linux. Native Windows is not supported. |
 | Runtime | Python 3.11 or newer, standard library only; Bash 3.2 or newer for `codex-as`, POSIX `sh` for `claude-as` and `install.sh`; Git and `tar` for the managed install |
 | `codex-as` | Codex CLI 0.161.0 or newer, with or without usage reserves; no upper limit |
-| `claude-as` | Claude Code; enrolment captures the token automatically with 2.1.296 and asks you to paste it with other versions; usage reserves need 2.1.296 or newer; no upper limit |
+| `claude-as` | Claude Code; enrolment captures the token automatically with 2.1.296 or newer and otherwise asks you to paste it; usage reserves need 2.1.296 or newer; no upper limit |
 | Helpers | Node.js 22 or newer; Git is optional for the status line. Usage reserves need no Node. |
 | Optional | bash-completion or zsh for account-name completion. Linux systemd 248+ for user scheduling. |
 

@@ -31,6 +31,10 @@
   refused the launch.
 - A new login under an existing name starts without the usage recorded for
   the earlier one, in both launchers.
+- `claude-as` captures the token of a new login with Claude Code 2.1.296 and
+  every newer release. It did so with 2.1.296 alone, and any other version had
+  to show the token for a manual paste. A refused or incomplete code is
+  reported each time.
 - `codex-as` accepts a login file in which a browser login stored an API key
   beside its ChatGPT tokens.
 - On a volume that ignores case, as macOS's by default, both launchers refuse

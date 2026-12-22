@@ -102,7 +102,7 @@ if [ "$#" -eq 0 ] || [ "$1" = --help ] || [ "$1" = -h ]; then
     printf '%s\n' \
         'Credentials: <secrets_dir>/claude-NAME (default ~/.secrets); owner-only 0600 OAuth token.' \
         'Missing account: confirm [y/N], native setup-token, save, launch.' \
-        'Automatic capture audited for Claude Code 2.1.296; otherwise explicit manual fallback.' \
+        'Automatic capture with Claude Code 2.1.296 or newer; otherwise explicit manual fallback.' \
         'No server validation, OAuth implementation or automatic token renewal.' \
         'login/logout/setup-token, --bare, unsupported flags and auth/provider overrides are refused.' \
         'Daily configuration is inherited. No global process killing or concurrency lock.' \

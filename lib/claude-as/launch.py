@@ -16,6 +16,7 @@ import os
 from pathlib import Path
 import pwd
 import re
+import select
 import shlex
 import shutil
 import stat
@@ -83,6 +84,11 @@ PROC_VERSION = "/proc/version"
 GUARD_MINIMUM = (2, 1, 296)
 HOOK_TIMEOUT = 20  # seconds Claude Code gives each guard hook
 VERSION_TIMEOUT = 30  # seconds claude --version may take
+CAPTURE_MINIMUM = (2, 1, 296)  # the first release whose setup-token output Capture reads
+# What setup-token says while Capture hides its screen, and what the user reads for it.
+NOTICES = {"Press Enter to retry": "Claude authorization needs retry. Press Enter to retry or Ctrl-C to cancel.\n",
+           "look like the full code": "That is not the full code#state. Paste all of it, then Enter.\n"}
+URL_TIMEOUT = 60  # seconds setup-token may take to show an authorization URL that Capture knows, before the manual way
 VERSION = re.compile(r"\s*(\d+)\.(\d+)\.(\d+)(?![\d.])")
 # The reasons claude-as gives when it refuses a form of REFUSED, given its words.
 OUTSIDE = "{} runs Claude Code outside its interactive session, where the usage reserve guard cannot stop it"
@@ -793,7 +799,7 @@ class Capture:
     def __init__(self, tty):
         self.tty, self.raw, self.token = tty, "", None
         self.urls = set()
-        self.retry_shown = False
+        self.notice = ""
         self.decoder = codecs.getincrementaldecoder("utf-8")("replace")
 
     def feed(self, chunk):
@@ -806,15 +812,19 @@ class Capture:
         links += [re.sub(r"\s", "", url) for url in visible]
         for url in links:
             parsed = urlsplit(url)
-            if (len(url) <= 16384 and parsed.scheme == "https" and parsed.netloc == "claude.com"
-                    and parsed.path == "/cai/oauth/authorize" and url not in self.urls):
+            # 2.1.296 shows claude.com/cai/oauth/authorize, 2.1.352 and newer claude.ai/oauth/authorize.
+            if (len(url) <= 16384 and parsed.scheme == "https" and parsed.netloc in ("claude.ai", "claude.com")
+                    and parsed.path.endswith("/oauth/authorize") and url not in self.urls):
                 if len(self.urls) == 8:
                     fail("too many different authorization URLs; use manual setup-token.")
                 self.tty.write("Authorize using this native Claude URL:\n" + url + "\n")
                 self.urls.add(url)
-        if "Press Enter to retry" in clean and not self.retry_shown:
-            self.tty.write("Claude authorization needs retry. Press Enter to retry or Ctrl-C to cancel.\n")
-            self.retry_shown = True
+        # Claude Code draws its whole screen again for each change: what the last one asks for, once each time.
+        screen = clean.rpartition("Welcome to Claude Code")[2]
+        notice = next((text for words, text in NOTICES.items() if words in screen), "")
+        if notice != self.notice:
+            self.tty.write(notice)
+        self.notice = notice
         for match in SECTION.finditer(clean):
             body = match.group(1)
             if len(body) > 16384:
@@ -836,15 +846,22 @@ def enroll(executable, tty):
         env["BROWSER"] = noop
         version = subprocess.run([executable, "--version"], env=env, stdin=subprocess.DEVNULL,
                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False)
-        automatic = version.returncode == 0 and version.stdout.strip() == b"2.1.296 (Claude Code)"
-        if automatic:
+        found = None if version.returncode else VERSION.match(version.stdout.decode("utf-8", "replace"))
+        if found and tuple(map(int, found.groups())) >= CAPTURE_MINIMUM:
             tty.write("Complete webpage authorization; paste full code#state here if prompted, then Enter. Ctrl-C cancels.\n")
             capture = Capture(tty)
             state, child = termios.tcgetattr(tty.fileno()), None
             try:
                 child = subprocess.Popen([executable, "setup-token"], env=env, stdin=tty,
                                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-                for chunk in iter(lambda: os.read(child.stdout.fileno(), 4096), b""):
+                deadline = time.monotonic() + URL_TIMEOUT
+                while True:
+                    left = None if capture.urls else max(0, deadline - time.monotonic())
+                    if left == 0 or not select.select([child.stdout], [], [], left)[0]:
+                        fail("no authorization URL that Capture knows")
+                    chunk = os.read(child.stdout.fileno(), 4096)
+                    if not chunk:
+                        break
                     capture.feed(chunk)
                 if child.wait() == 0 and capture.token:
                     return capture.token
@@ -865,7 +882,7 @@ def enroll(executable, tty):
                     termios.tcsetattr(tty.fileno(), termios.TCSANOW, state)
             tty.write("Native setup-token failed or its output could not be captured safely.\n", "33")
         else:
-            tty.write("Claude version has no audited automatic capture adapter.\n", "33")
+            tty.write("Automatic token capture needs Claude Code %d.%d.%d or newer.\n" % CAPTURE_MINIMUM, "33")
         tty.confirm("Use official setup-token interactively, then paste its token without echo? (The official command displays its token)")
         state = termios.tcgetattr(tty.fileno())
         try:

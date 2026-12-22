@@ -24,9 +24,9 @@ You can also run `install.sh` in your own checkout, or link or copy its files.
   Git and `tar`.
 - Codex CLI 0.161.0 or newer for `codex-as`, the minimum of every launch,
   with usage reserves or without. Claude Code for `claude-as`, and 2.1.296 or
-  newer for its usage reserves; its token capture at enrolment is audited for
-  2.1.296, and other versions fall back to an explicit manual paste. Neither
-  minimum has an upper limit.
+  newer for its usage reserves and for the token capture at enrolment, which
+  otherwise falls back to an explicit manual paste. Neither minimum has an
+  upper limit.
 - Node.js 22 or newer for the helpers; Git is optional for the status line.
   Usage reserves need no Node.
 - Optional: bash-completion or zsh for account-name completion.
