@@ -734,4 +734,9 @@ def report(error):
     # Only messages written by codex-as are shown; other errors may quote file contents.
     own = type(error) is ValueError or getattr(error, "own_message", False)
     message = str(error) if own else "missing, unreadable or malformed credential/configuration; no unsafe repair performed."
+    if not own and isinstance(error, OSError) and error.strerror:
+        # The system's reason and the path quote no file: a full disk is no malformed credential. A relative name
+        # may be an argument as the caller gave it.
+        where = f"{error.filename}: " if isinstance(error.filename, str) and os.path.isabs(error.filename) else ""
+        message = f"{where}{error.strerror}; no unsafe repair performed."
     emit(styled("codex-as: " + message, "31", 2))

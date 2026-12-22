@@ -469,10 +469,12 @@ class EveryLaunch(Fixture):
                 with self.assertRaises(ValueError) as caught:
                     launch.config_check(given)
                 self.assertEqual(f"claude-as: {caught.exception}\n", reason.format(given))
-        # A --settings value that is JSON but no object, and too long for a path, is no file name to print.
-        code, out, err = self.run_launcher(["work", "--settings", json.dumps([secret * 200])], tty=False)
-        self.assertEqual(code, 1)
-        self.assertNotIn(secret, out + err)
+        # A --settings value that is JSON but no object, or JSON behind a comment, and too long for a path, is no
+        # file name to print.
+        for value in (json.dumps([secret * 200]), "// mine\n" + json.dumps({"env": {"MY_TOKEN": secret * 200}})):
+            with self.subTest(value=value[:10]):
+                self.assertEqual(self.run_launcher(["work", "--settings", value], tty=False),
+                                 (1, "", f"claude-as: {os.strerror(errno.ENAMETOOLONG)}; no unsafe repair performed.\n"))
 
     def test_settings_paths_without_a_file_count_as_absent(self):
         loop, dangling = self.base / "loop.json", self.base / "dangling.json"

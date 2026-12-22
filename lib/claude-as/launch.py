@@ -1166,6 +1166,12 @@ if __name__ == "__main__":
         error = sys.exc_info()[1]
         own = type(error) is ValueError or getattr(error, "own_message", False)
         message = str(error) if own else "missing, unreadable or malformed token/settings; no unsafe repair performed."
+        if not own and isinstance(error, OSError) and error.strerror:
+            # The system's reason quotes no file, but the name may be a --settings value that is JSON: one that is
+            # relative or too long for a path (JSON behind a // comment is absolute) is not shown.
+            name = error.filename
+            shown = isinstance(name, str) and os.path.isabs(name) and error.errno != errno.ENAMETOOLONG
+            message = (f"{name}: " if shown else "") + f"{error.strerror}; no unsafe repair performed."
         print(styled("claude-as: " + message, "31", 2), file=sys.stderr)
         sys.exit(1)
     except KeyboardInterrupt:

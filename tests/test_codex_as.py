@@ -3,6 +3,7 @@
 import ast
 import base64
 import contextlib
+import errno
 import fcntl
 import hashlib
 import importlib.util
@@ -979,6 +980,7 @@ class CodexAs(unittest.TestCase):
         with contextlib.redirect_stderr(stderr):
             run.launcher.guard.report(error)
             run.launcher.guard.report(json.JSONDecodeError('fixture', 'quoted secret text', 0))
+            run.launcher.guard.report(OSError(errno.ENAMETOOLONG, 'fixture', '["quoted secret text"]'))
         self.assertIn('thread/archive refused', stderr.getvalue())
         self.assertNotIn('quoted secret text', stderr.getvalue())
 

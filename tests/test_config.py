@@ -1843,6 +1843,14 @@ class Launchers(unittest.TestCase):
                          (1, "", "claude-as: missing, unreadable or malformed token/settings; no unsafe repair performed.\n"))
         self.assertEqual(self.records(), [])
 
+    def test_a_system_error_names_the_file_and_the_reason_not_the_credential(self):
+        for tool, name, args in (("codex-as", "codex", ["A", "exec", "x"]), ("claude-as", "claude", ["work", "-p", "x"])):
+            with self.subTest(tool=tool):
+                native = write(self.fakes / name, "#!/nonexistent/interpreter\n", 0o700)
+                result = self.run_tool([self.kit / "bin" / tool, *args])
+                self.assertEqual((result.returncode, result.stdout, result.stderr),
+                                 (1, "", f"{tool}: {native}: {os.strerror(errno.ENOENT)}; no unsafe repair performed.\n"))
+
     def test_no_configuration_below_a_file_and_a_missing_parent_is_named(self):
         (self.home / ".config").write_text("not a directory\n")  # no configuration file can be there
         for tool, args in (("codex-as", ["A", "exec", "x"]), ("claude-as", ["work"])):
