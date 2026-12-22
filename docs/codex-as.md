@@ -212,8 +212,11 @@ cannot confirm the reply.
 Use a Linux user session with systemd 248 or newer, the installed
 `~/.local/bin/codex-as`, `~/.config/coding-agent-kit/config.toml` and
 the default state under `~/.local/state`. The units follow the installed
-link through updates. Their PATH includes `~/.local/bin`, `/usr/local/bin`,
-`/usr/bin` and `/bin`. Configure an absolute Codex executable if needed.
+link through updates. Their PATH is `~/.local/bin`, `/usr/local/bin`,
+`/usr/bin` and `/bin`, where Python 3.11+, Codex and the interpreter of an
+npm-installed Codex must be found. `--enable` runs `codex --version` through
+the installed launcher with that PATH and refuses when it fails. Link what
+is missing into `~/.local/bin`, or configure an absolute Codex executable.
 First run a [guarded session](account-launchers.md#starting-a-codex-usage-window)
 so there is a trusted reading. Stop any external scheduler before enabling.
 

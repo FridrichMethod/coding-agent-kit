@@ -18,7 +18,8 @@ OWNER = "# Managed by codex-as --windows\n"
 RECOVERY = b"# One retry after a failed plan query\n"
 # Follow the installed launcher across managed releases. The manager may have
 # inherited a different configuration or data directory from a desktop session.
-ENVIRONMENT = """Environment="PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin"
+PATH = "%h/.local/bin:/usr/local/bin:/usr/bin:/bin"
+ENVIRONMENT = f"""Environment="PATH={PATH}"
 Environment="XDG_CONFIG_HOME=%h/.config" "XDG_STATE_HOME=%h/.local/state"
 Environment="CODING_AGENT_KIT_CONFIG=%h/.config/coding-agent-kit/config.toml"
 UMask=0077"""

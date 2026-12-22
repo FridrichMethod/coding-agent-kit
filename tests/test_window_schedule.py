@@ -230,6 +230,17 @@ class Schedule(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "default config and state"):
                 app.main(["--windows", "--enable"])
             self.assertFalse(self.calls)
+        # Codex works with the caller's PATH but not with the units' own, as with an interpreter only nvm has.
+        (link.parent / "python3").symlink_to(sys.executable)
+        codex = link.parent / "codex"
+        codex.write_text("#!/bin/sh\nexit 127\n")
+        codex.chmod(0o700)
+        with self.assertRaisesRegex(ValueError, "cannot start Codex with their PATH"):
+            app.main(["--windows", "--enable"])
+        self.assertFalse(self.calls)
+        self.assertFalse(self.units.exists() or (kit.home / ".config/systemd").exists())
+        codex.unlink()
+        codex.symlink_to(kit.base / "fake bin/codex")
         self.assertEqual(app.main(["--windows", "--enable"]), 0)
         self.assertEqual(app.main(["--window-event"]), 0)
         self.assertIn(f"OnCalendar=@{scenario.now + 315}", self.calendar.read_text())

@@ -846,12 +846,18 @@ def windows(mode, account=None):
                     or not installed.samefile(launcher)):
                 guard.fail("scheduling requires ~/.local/bin/codex-as and the default config and state paths.")
         if mode == "--enable":
-            if not any(enabled for _, enabled in config.window_start):
+            name = next((name for name, enabled in config.window_start if enabled), None)
+            if name is None:
                 guard.fail("configure at least one [window_start.NAME] before enabling scheduled checks.")
             try:
                 metadata.directory(config, name="guard", check=True)
             except FileNotFoundError:
                 guard.fail("run a normal guarded Codex session before enabling scheduled checks.")
+            # The units find python3, Codex and its interpreter on a PATH of their own, not on the caller's.
+            path = window_module("schedule").PATH.replace("%h", str(config.home))
+            if subprocess.run(["/bin/bash", installed, name, "--version"], env=dict(os.environ, PATH=path),
+                              stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL).returncode:
+                guard.fail(f"scheduled checks cannot start Codex with their PATH ({path}).")
 
         def snapshot():
             enrolled = guard.accounts(config.secrets_dir)
